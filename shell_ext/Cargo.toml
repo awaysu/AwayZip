@@ -1,0 +1,24 @@
+[package]
+name = "awayzip_shell"
+version = "0.1.0"
+edition = "2024"
+description = "AwayZip 檔案總管右鍵選單（IContextMenu 殼層擴充）"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target."cfg(windows)".dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_Memory",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+] }
