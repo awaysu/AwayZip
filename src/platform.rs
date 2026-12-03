@@ -71,6 +71,10 @@ pub fn type_name(name: &str, is_dir: bool) -> String {
     if is_dir {
         return tr("資料夾", "Folder").into();
     }
+    // AwayZip 支援的壓縮檔用自己的名稱，不用系統登錄的（可能是其他壓縮程式的名稱）
+    if let Some(k) = crate::archive::detect_by_name(name) {
+        return trf!("{} 壓縮檔", "{} archive", k.label());
+    }
     let ext = match name.rfind('.') {
         Some(i) if i > 0 => name[i + 1..].to_lowercase(),
         _ => return tr("檔案", "File").into(),
