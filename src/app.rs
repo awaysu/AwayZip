@@ -20,6 +20,13 @@ use crate::theme::{self, BORDER, CHROME, HEADER_TEXT, TEXT, TEXT_WEAK, WHITE};
 use crate::{fonts, platform, shell_integration};
 
 /// 著作權聲明（AwayZip 本身採 MIT 授權，見 LICENSE）。
+/// 檢查更新的進度
+enum UpdateState {
+    Idle,
+    Checking(std::sync::mpsc::Receiver<Option<crate::update::UpdateInfo>>),
+    Done(Option<crate::update::UpdateInfo>),
+}
+
 const COPYRIGHT: &str = "Copyright © 2026 Chih-Wei Su (Awaysu)";
 
 /// 主要的第三方元件與授權（完整清單見 THIRD-PARTY-NOTICES.txt）。
@@ -34,6 +41,8 @@ const THIRD_PARTY: &[(&str, &str)] = &[
     ("zstd (Meta Platforms)", "BSD-3-Clause"),
     ("tar", "MIT / Apache-2.0"),
     ("egui / eframe / egui_extras", "MIT / Apache-2.0"),
+    ("ureq / rustls / ring", "MIT / Apache-2.0 / ISC"),
+    ("webpki-roots", "CDLA-Permissive-2.0"),
     ("windows-rs, winreg", "MIT / Apache-2.0, MIT"),
     ("encoding_rs", "MIT / Apache-2.0, BSD-3-Clause"),
     ("chrono, serde, walkdir, trash, open, dirs", "MIT / Apache-2.0"),
@@ -236,6 +245,7 @@ enum Action {
     GoDownloads,
     BrowseFolder,
     About,
+    CheckUpdate,
     Exit,
 }
 
@@ -616,6 +626,8 @@ pub struct App {
     extract_dlg: Option<ExtractDlg>,
     find_dlg: Option<FindDlg>,
     about_open: bool,
+    /// 「關於」裡的檢查更新狀態
+    update: UpdateState,
     settings: Option<Settings>,
     browse_dlg: Option<FolderBrowser>,
     confirm: Option<Confirm>,
@@ -656,6 +668,7 @@ impl App {
             extract_dlg: None,
             find_dlg: None,
             about_open: false,
+            update: UpdateState::Idle,
             settings: None,
             browse_dlg: None,
             confirm: None,
@@ -1064,6 +1077,10 @@ impl App {
             Action::About => {
                 self.about_open = true;
             }
+            Action::CheckUpdate => {
+                self.about_open = true;
+                self.start_update_check();
+            }
             Action::Exit => self.close(),
         }
     }
@@ -1128,6 +1145,20 @@ impl App {
     }
 
     // ----- 畫面 ------------------------------------------------------------
+
+    /// 在背景向網站查詢最新版本；結果在「關於」視窗顯示。
+    fn start_update_check(&mut self) {
+        if matches!(self.update, UpdateState::Checking(_)) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::update::fetch(env!("CARGO_PKG_VERSION")));
+            ctx.request_repaint();
+        });
+        self.update = UpdateState::Checking(rx);
+    }
 
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         let mut act = None;
@@ -1198,6 +1229,10 @@ impl App {
             });
             ui.menu_button(tr("說明(H)", "Help"), |ui| {
                 ui.set_min_width(180.0);
+                if menu_item(ui, tr("檢查更新…", "Check for updates…"), "", true) {
+                    act = Some(Action::CheckUpdate);
+                }
+                ui.separator();
                 if menu_item(ui, tr("關於 AwayZip", "About AwayZip"), "", true) {
                     act = Some(Action::About);
                 }
@@ -1747,79 +1782,150 @@ impl App {
         }
 
         if self.about_open {
+            if let UpdateState::Checking(rx) = &self.update {
+                match rx.try_recv() {
+                    Ok(r) => self.update = UpdateState::Done(r),
+                    Err(_) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+                }
+            }
             let mut close = false;
-            present(false, ctx, root, &mut drawn, "about", tr("關於 AwayZip", "About AwayZip"), 560.0, |ui| {
+            let mut check = false;
+            let update = &self.update;
+            present(false, ctx, root, &mut drawn, "about", tr("關於 AwayZip", "About AwayZip"), 900.0, |ui| {
                 ui.horizontal_top(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-                    icons::paint(ui.painter(), r, Icon::App);
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("AwayZip").size(22.0).strong().color(TEXT));
-                        ui.label(RichText::new(trf!("版本 {}", "Version {}", env!("CARGO_PKG_VERSION"))).color(TEXT_WEAK));
-                        ui.label(tr(
-                            "跨平台壓縮與解壓縮工具（Windows／macOS／Linux）",
-                            "Cross-platform archiver (Windows / macOS / Linux)",
-                        ));
-                        ui.label(RichText::new(tr("作者：Chih-Wei Su (Awaysu)", "Author: Chih-Wei Su (Awaysu)")).strong().color(TEXT));
-                        ui.label(RichText::new(COPYRIGHT).color(TEXT));
-                        ui.label(RichText::new(tr("AwayZip 依 MIT 授權條款發佈（RAR 解壓縮元件除外）", "AwayZip is released under the MIT License (except the RAR extraction component)")).small().color(TEXT_WEAK));
-                        ui.hyperlink_to("github.com/awaysu/AwayZip", "https://github.com/awaysu/AwayZip");
-                    });
-                });
-                ui.add_space(8.0);
-                theme::group(ui, tr("支援格式", "Supported formats"), |ui| {
-                    egui::Grid::new("formats").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
-                        ui.label(RichText::new(tr("壓縮與解壓縮", "Create and extract")).color(TEXT_WEAK));
-                        ui.label("ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST");
-                        ui.end_row();
-                        ui.label(RichText::new(tr("僅解壓縮", "Extract only")).color(TEXT_WEAK));
-                        ui.label("RAR, ISO, GZ, BZ2, XZ, ZST");
-                        ui.end_row();
-                    });
-                });
-                ui.add_space(6.0);
-                theme::group(ui, tr("著作權、授權與商標", "Copyright, licenses and trademarks"), |ui| {
-                    let h = (ui.ctx().content_rect().height() - 380.0).clamp(110.0, 260.0);
-                    egui::ScrollArea::vertical().max_height(h).auto_shrink([false, true]).show(ui, |ui| {
-                        ui.label(RichText::new(tr("第三方元件", "Third-party components")).strong().color(TEXT));
-                        egui::Grid::new("licenses").num_columns(2).spacing([14.0, 3.0]).striped(false).show(ui, |ui| {
-                            for (name, lic) in THIRD_PARTY {
-                                ui.label(RichText::new(*name).color(TEXT));
-                                ui.label(RichText::new(*lic).color(TEXT_WEAK));
-                                ui.end_row();
-                            }
+                    // ---- 左邊：程式資訊、檢查更新 ----
+                    ui.allocate_ui_with_layout(vec2(340.0, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(340.0);
+                        ui.horizontal_top(|ui| {
+                            let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
+                            icons::paint(ui.painter(), r, Icon::App);
+                            ui.add_space(8.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("AwayZip").size(22.0).strong().color(TEXT));
+                                ui.label(tr("跨平台壓縮與解壓縮工具（Windows／macOS／Linux）", "Cross-platform archiver (Windows / macOS / Linux)"));
+                            });
+                        });
+                        ui.add_space(10.0);
+                        let key = |ui: &mut egui::Ui, s: &str| ui.label(RichText::new(s).color(TEXT_WEAK));
+                        egui::Grid::new("about-info").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                            key(ui, tr("版本", "Version"));
+                            ui.label(RichText::new(env!("CARGO_PKG_VERSION")).color(TEXT));
+                            ui.end_row();
+                            key(ui, tr("編譯時間", "Built"));
+                            ui.label(RichText::new(env!("AWAYZIP_BUILD_TIME")).color(TEXT));
+                            ui.end_row();
+                            key(ui, tr("作者", "Author"));
+                            ui.label(RichText::new("Chih-Wei Su (Awaysu)").color(TEXT));
+                            ui.end_row();
+                            key(ui, "Email");
+                            ui.label(RichText::new("awaysu@gmail.com").color(TEXT));
+                            ui.end_row();
+                            key(ui, tr("下載", "Download"));
+                            ui.hyperlink_to(crate::update::PAGE_URL, crate::update::PAGE_URL);
+                            ui.end_row();
+                            key(ui, "Source Code");
+                            ui.hyperlink_to(crate::update::SOURCE_URL, crate::update::SOURCE_URL);
+                            ui.end_row();
+                            key(ui, tr("授權", "License"));
+                            ui.label(RichText::new(tr("MIT（RAR 解壓縮元件除外）", "MIT (except the RAR extraction component)")).color(TEXT));
+                            ui.end_row();
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(tr("RAR 解壓縮", "RAR extraction")).strong().color(TEXT));
-                        ui.label(
-                            RichText::new(tr(
-                                "RAR 解壓縮使用 Alexander Roshal 的 unRAR 原始碼（著作權屬於 Alexander Roshal）。\
-                                 依 unRAR 授權，這些原始碼只能用來處理 RAR 壓縮檔，不得用來開發與 RAR（WinRAR）相容的壓縮程式，\
-                                 也不得重建專有的 RAR 壓縮演算法。所以 AwayZip 只能解壓縮 RAR，不能建立 RAR。",
-                                "RAR extraction uses the unRAR source code by Alexander Roshal (copyright Alexander Roshal). \
-                                 Under the unRAR license, it may only be used to handle RAR archives. It may not be used to \
-                                 develop a RAR (WinRAR) compatible archiver or to re-create the proprietary RAR compression \
-                                 algorithm, so AwayZip can extract RAR archives but cannot create them.",
-                            ))
-                            .small()
-                            .color(TEXT_WEAK),
-                        );
+                        ui.label(RichText::new(COPYRIGHT).color(TEXT));
+                        ui.add_space(10.0);
+                        let checking = matches!(update, UpdateState::Checking(_));
+                        if ui
+                            .add_enabled(!checking, egui::Button::new(if checking { tr("檢查中…", "Checking…") } else { tr("檢查更新", "Check for updates") }).min_size(vec2(110.0, 26.0)))
+                            .clicked()
+                        {
+                            check = true;
+                        }
+                        if let UpdateState::Done(r) = update {
+                            ui.add_space(6.0);
+                            theme::list_frame().inner_margin(8).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                match r {
+                                    None => {
+                                        ui.label(tr("無法連線到更新伺服器，請稍後再試。", "Couldn't reach the update server. Please try again later."));
+                                    }
+                                    Some(i) if !i.update_available => {
+                                        ui.label(trf!("目前已是最新版本（{}）。", "You have the latest version ({}).", env!("CARGO_PKG_VERSION")));
+                                    }
+                                    Some(i) => {
+                                        ui.label(RichText::new(tr("有新版本可以下載。", "A new version is available.")).strong().color(TEXT));
+                                        ui.label(trf!("目前版本：{}　最新版本：{}", "Current: {}   Latest: {}", env!("CARGO_PKG_VERSION"), i.latest_version));
+                                        if !i.notes.is_empty() {
+                                            ui.add_space(4.0);
+                                            egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| ui.label(RichText::new(&i.notes).color(TEXT_WEAK)));
+                                        }
+                                        if ui.button(tr("開啟下載頁", "Open download page")).clicked() {
+                                            ui.ctx().open_url(egui::OpenUrl::new_tab(&i.page_url));
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    ui.add_space(12.0);
+                    // ---- 右邊：支援格式、著作權與授權 ----
+                    let right_w = ui.available_width();
+                    ui.allocate_ui_with_layout(vec2(right_w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(right_w);
+                        theme::group(ui, tr("支援格式", "Supported formats"), |ui| {
+                            egui::Grid::new("formats").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
+                                ui.label(RichText::new(tr("壓縮與解壓縮", "Create and extract")).color(TEXT_WEAK));
+                                ui.label("ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST");
+                                ui.end_row();
+                                ui.label(RichText::new(tr("僅解壓縮", "Extract only")).color(TEXT_WEAK));
+                                ui.label("RAR, ISO, GZ, BZ2, XZ, ZST");
+                                ui.end_row();
+                            });
+                        });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(tr("商標與免責聲明", "Trademarks and disclaimer")).strong().color(TEXT));
-                        ui.label(
-                            RichText::new(tr(
-                                "RAR 與 WinRAR 是 Alexander Roshal 的商標；7-Zip 是 Igor Pavlov 的商標；Windows 是 Microsoft Corporation 的商標。\
-                                 AwayZip 是獨立開發的軟體，與上述公司或個人沒有任何關係，也未獲得其認可。\n\
-                                 本軟體依「現狀」提供，不附帶任何明示或默示的擔保。使用本軟體造成的資料遺失或其他損害，作者概不負責。",
-                                "RAR and WinRAR are trademarks of Alexander Roshal. 7-Zip is a trademark of Igor Pavlov. Windows is a \
-                                 trademark of Microsoft Corporation. AwayZip is independent software and is not affiliated with or \
-                                 endorsed by any of them.\n\
-                                 This software is provided \"as is\", without warranty of any kind, express or implied. The author is \
-                                 not liable for any data loss or other damage arising from its use.",
-                            ))
-                            .small()
-                            .color(TEXT_WEAK),
-                        );
+                        theme::group(ui, tr("著作權、授權與商標", "Copyright, licenses and trademarks"), |ui| {
+                            let h = (ui.ctx().content_rect().height() - 330.0).clamp(140.0, 300.0);
+                            egui::ScrollArea::vertical().min_scrolled_height(h).max_height(h).auto_shrink([false, false]).show(ui, |ui| {
+                                ui.label(RichText::new(tr("第三方元件", "Third-party components")).strong().color(TEXT));
+                                egui::Grid::new("licenses").num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
+                                    for (name, lic) in THIRD_PARTY {
+                                        ui.label(RichText::new(*name).color(TEXT));
+                                        ui.label(RichText::new(*lic).color(TEXT_WEAK));
+                                        ui.end_row();
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                ui.label(RichText::new(tr("RAR 解壓縮", "RAR extraction")).strong().color(TEXT));
+                                ui.label(
+                                    RichText::new(tr(
+                                        "RAR 解壓縮使用 Alexander Roshal 的 unRAR 原始碼（著作權屬於 Alexander Roshal）。\
+                                         依 unRAR 授權，這些原始碼只能用來處理 RAR 壓縮檔，不得用來開發與 RAR（WinRAR）相容的壓縮程式，\
+                                         也不得重建專有的 RAR 壓縮演算法。所以 AwayZip 只能解壓縮 RAR，不能建立 RAR。",
+                                        "RAR extraction uses the unRAR source code by Alexander Roshal (copyright Alexander Roshal). \
+                                         Under the unRAR license, it may only be used to handle RAR archives. It may not be used to \
+                                         develop a RAR (WinRAR) compatible archiver or to re-create the proprietary RAR compression \
+                                         algorithm, so AwayZip can extract RAR archives but cannot create them.",
+                                    ))
+                                    .small()
+                                    .color(TEXT_WEAK),
+                                );
+                                ui.add_space(6.0);
+                                ui.label(RichText::new(tr("商標與免責聲明", "Trademarks and disclaimer")).strong().color(TEXT));
+                                ui.label(
+                                    RichText::new(tr(
+                                        "RAR 與 WinRAR 是 Alexander Roshal 的商標；7-Zip 是 Igor Pavlov 的商標；Windows 是 Microsoft Corporation 的商標。\
+                                         AwayZip 是獨立開發的軟體，與上述公司或個人沒有任何關係，也未獲得其認可。\n\
+                                         本軟體依「現狀」提供，不附帶任何明示或默示的擔保。使用本軟體造成的資料遺失或其他損害，作者概不負責。",
+                                        "RAR and WinRAR are trademarks of Alexander Roshal. 7-Zip is a trademark of Igor Pavlov. Windows is a \
+                                         trademark of Microsoft Corporation. AwayZip is independent software and is not affiliated with or \
+                                         endorsed by any of them.\n\
+                                         This software is provided \"as is\", without warranty of any kind, express or implied. The author is \
+                                         not liable for any data loss or other damage arising from its use.",
+                                    ))
+                                    .small()
+                                    .color(TEXT_WEAK),
+                                );
+                            });
+                        });
                     });
                 });
                 ui.add_space(8.0);
@@ -1844,8 +1950,13 @@ impl App {
                     close = true;
                 }
             });
+            if check {
+                self.start_update_check();
+            }
             if close {
                 self.about_open = false;
+                // 下次打開「關於」時重新開始（檢查中的會在背景結束，結果丟掉）
+                self.update = UpdateState::Idle;
             }
         }
 

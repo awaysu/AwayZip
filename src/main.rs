@@ -11,6 +11,7 @@ mod config;
 mod fonts;
 mod icons;
 mod theme;
+mod update;
 mod platform;
 mod shell_integration;
 
