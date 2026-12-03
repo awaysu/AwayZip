@@ -1760,6 +1760,7 @@ impl App {
                             "跨平台壓縮與解壓縮工具（Windows／macOS／Linux）",
                             "Cross-platform archiver (Windows / macOS / Linux)",
                         ));
+                        ui.label(RichText::new(tr("作者：Chih-Wei Su (Awaysu)", "Author: Chih-Wei Su (Awaysu)")).strong().color(TEXT));
                         ui.label(RichText::new(COPYRIGHT).color(TEXT));
                         ui.label(RichText::new(tr("AwayZip 依 MIT 授權條款發佈（RAR 解壓縮元件除外）", "AwayZip is released under the MIT License (except the RAR extraction component)")).small().color(TEXT_WEAK));
                         ui.hyperlink_to("github.com/awaysu/AwayZip", "https://github.com/awaysu/AwayZip");

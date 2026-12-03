@@ -140,6 +140,8 @@ tools/                 gen_notices.py（THIRD-PARTY-NOTICES.txt）、gen_icons.p
 
 ## 著作權與授權
 
+作者：Chih-Wei Su (Awaysu)
+
 AwayZip Copyright © 2026。著作權人名稱寫在 `src/app.rs` 的 `COPYRIGHT` 常數。
 
 所有第三方元件的名稱、版本與授權都列在 `THIRD-PARTY-NOTICES.txt`，要跟執行檔放在一起散布。更新相依套件後，執行 `python tools/gen_notices.py` 重新產生。
