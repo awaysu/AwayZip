@@ -1,10 +1,12 @@
 [package]
 name = "awayzip_shell"
-version = "0.1.0"
+version = "1.0.0"
+license = "MIT"
 edition = "2024"
 description = "AwayZip 檔案總管右鍵選單（IContextMenu 殼層擴充）"
 
 [lib]
+name = "AwayZipShell"
 crate-type = ["cdylib", "rlib"]
 
 [target."cfg(windows)".dependencies]
@@ -21,4 +23,5 @@ windows = { version = "0.62", features = [
     "Win32_System_LibraryLoader",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",
+    "Win32_Globalization",
 ] }

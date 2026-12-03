@@ -15,7 +15,7 @@ fn map_err(e: ZipError, has_password: bool) -> ArcError {
         ZipError::UnsupportedArchive(m) if m == ZipError::PASSWORD_REQUIRED => ArcError::Password { wrong: false },
         ZipError::InvalidPassword => ArcError::Password { wrong: has_password },
         ZipError::Io(io) => io.into(),
-        other => ArcError::Other(format!("ZIP 錯誤：{other}")),
+        other => ArcError::Other(trf!("ZIP 錯誤：{other}", "ZIP error: {other}")),
     }
 }
 

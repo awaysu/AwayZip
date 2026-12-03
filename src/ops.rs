@@ -1,5 +1,6 @@
 //! 背景執行的工作（列出、解壓縮、測試、壓縮、刪除）。
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -23,13 +24,13 @@ pub enum Op {
 impl Op {
     pub fn title(&self) -> String {
         match self {
-            Op::List { .. } => "讀取壓縮檔".into(),
-            Op::Extract { .. } => "解壓縮".into(),
-            Op::Test { .. } => "測試壓縮檔".into(),
-            Op::Compress { dest, .. } => format!("壓縮成 {}", file_name(dest)),
-            Op::DeleteEntries { .. } => "從壓縮檔刪除".into(),
-            Op::DeleteFiles { .. } => "刪除".into(),
-            Op::OpenEntry { .. } => "開啟檔案".into(),
+            Op::List { .. } => tr("讀取壓縮檔", "Reading archive").into(),
+            Op::Extract { .. } => tr("解壓縮", "Extracting").into(),
+            Op::Test { .. } => tr("測試壓縮檔", "Test archive").into(),
+            Op::Compress { dest, .. } => trf!("壓縮成 {}", "Compressing to {}", file_name(dest)),
+            Op::DeleteEntries { .. } => tr("從壓縮檔刪除", "Delete from archive").into(),
+            Op::DeleteFiles { .. } => tr("刪除", "Delete").into(),
+            Op::OpenEntry { .. } => tr("開啟檔案", "Opening file").into(),
         }
     }
 
@@ -104,7 +105,7 @@ fn run(op: &Op, pw: Option<&str>, progress: &Progress) -> ArcResult<OpOutput> {
             for a in archives {
                 progress.done.store(0, std::sync::atomic::Ordering::Relaxed);
                 let n = archive::test(a, pw, progress)?;
-                report.push_str(&format!("{}：沒有錯誤（{n} 個檔案）\n", file_name(a)));
+                report.push_str(&trf!("{}：沒有錯誤（{n} 個檔案）\n", "{}: no errors ({n} files)\n", file_name(a)));
             }
             Ok(OpOutput::Tested(report.trim_end().to_string()))
         }
@@ -117,8 +118,8 @@ fn run(op: &Op, pw: Option<&str>, progress: &Progress) -> ArcResult<OpOutput> {
             Ok(OpOutput::Done)
         }
         Op::DeleteFiles { paths } => {
-            progress.set_current("移到資源回收筒…");
-            trash::delete_all(paths).map_err(|e| ArcError::Other(format!("刪除失敗：{e}")))?;
+            progress.set_current(tr("移到資源回收筒…", "Moving to Recycle Bin…"));
+            trash::delete_all(paths).map_err(|e| ArcError::Other(trf!("刪除失敗：{e}", "Delete failed: {e}")))?;
             Ok(OpOutput::Done)
         }
         Op::OpenEntry { archive: a, entry } => {
@@ -135,7 +136,7 @@ fn run(op: &Op, pw: Option<&str>, progress: &Progress) -> ArcResult<OpOutput> {
                 progress,
             )?;
             let file = archive::safe_join(&dir, &entry[parent.len()..]).unwrap_or(dir);
-            open::that_detached(&file).map_err(|e| ArcError::Other(format!("無法開啟：{e}")))?;
+            open::that_detached(&file).map_err(|e| ArcError::Other(trf!("無法開啟：{e}", "Cannot open: {e}")))?;
             Ok(OpOutput::Done)
         }
     }
@@ -184,7 +185,7 @@ pub fn default_archive_name(sources: &[PathBuf]) -> String {
             .parent()
             .map(|p| file_name(p))
             .filter(|s| !s.is_empty() && !s.ends_with(':') && !s.ends_with('\\') && s != "/")
-            .unwrap_or_else(|| "壓縮檔".into()),
-        [] => "壓縮檔".into(),
+            .unwrap_or_else(|| tr("壓縮檔", "Archive").into()),
+        [] => tr("壓縮檔", "Archive").into(),
     }
 }

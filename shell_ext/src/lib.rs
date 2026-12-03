@@ -7,7 +7,7 @@
 //!   用AwayZip解壓縮
 //!   用AwayZip解壓縮到這
 //!
-//! 點選後啟動同一個資料夾裡的 awayzip.exe，選取多個檔案時用暫存清單檔傳遞路徑。
+//! 點選後啟動同一個資料夾裡的 AwayZip.exe，選取多個檔案時用暫存清單檔傳遞路徑。
 #![cfg(windows)]
 #![allow(non_snake_case)]
 
@@ -92,7 +92,7 @@ pub fn archive_name(files: &[String]) -> String {
             .unwrap_or_default(),
         [] => String::new(),
     };
-    if name.is_empty() || name.ends_with(':') { "壓縮檔".into() } else { name }
+    if name.is_empty() || name.ends_with(':') { (if english() { "Archive" } else { "壓縮檔" }).into() } else { name }
 }
 
 /// Windows 命令列參數的引號處理（結尾的反斜線要加倍）。
@@ -136,7 +136,7 @@ fn exe_path() -> Option<std::path::PathBuf> {
             return None;
         }
         let dll = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n]));
-        Some(dll.with_file_name("awayzip.exe"))
+        Some(dll.with_file_name("AwayZip.exe"))
     }
 }
 
@@ -168,15 +168,39 @@ fn launch(cmd: Cmd, files: &[String]) -> Result<()> {
     if r.0 as usize > 32 { Ok(()) } else { Err(E_FAIL.into()) }
 }
 
+/// 介面語言：讀取 AwayZip 的設定檔（%APPDATA%\AwayZip\config.json），沒設定時依系統語言。
+pub fn english() -> bool {
+    let cfg = std::env::var_os("APPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("AwayZip").join("config.json"))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.split_whitespace().collect::<String>());
+    match cfg {
+        Some(s) if s.contains("\"language\":\"en\"") => true,
+        Some(s) if s.contains("\"language\":\"zh\"") => false,
+        _ => {
+            let id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
+            id & 0x3ff != 0x04
+        }
+    }
+}
+
 /// 依選取內容產生選單項目。
 pub fn menu_items(files: &[String]) -> Vec<(u8, String)> {
-    let mut v = vec![
-        (0, "用AwayZip壓縮".to_string()),
-        (1, format!("用AwayZip壓縮成 \"{}.zip\"", archive_name(files))),
-    ];
+    let en = english();
+    let name = archive_name(files);
+    let mut v = if en {
+        vec![(0, "Compress with AwayZip...".to_string()), (1, format!("Compress to \"{name}.zip\" with AwayZip"))]
+    } else {
+        vec![(0, "用AwayZip壓縮".to_string()), (1, format!("用AwayZip壓縮成 \"{name}.zip\""))]
+    };
     if !files.is_empty() && files.iter().all(|f| is_archive(f)) {
-        v.push((2, "用AwayZip解壓縮".into()));
-        v.push((3, "用AwayZip解壓縮到這".into()));
+        if en {
+            v.push((2, "Extract with AwayZip...".into()));
+            v.push((3, "Extract here with AwayZip".into()));
+        } else {
+            v.push((2, "用AwayZip解壓縮".into()));
+            v.push((3, "用AwayZip解壓縮到這".into()));
+        }
     }
     v
 }

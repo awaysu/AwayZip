@@ -1,11 +1,22 @@
 //! 檔案總管右鍵選單的安裝與移除。
 //!
-//! * Windows：註冊 `awayzip_shell.dll`（IContextMenu 殼層擴充），選單文字可動態顯示檔名。
+//! * Windows：註冊 `AwayZipShell.dll`（IContextMenu 殼層擴充），選單文字可動態顯示檔名。
 //!   只寫入目前使用者（HKCU），不需要系統管理員權限。
 //! * Linux：Nautilus（GNOME）、Nemo（Cinnamon）、Dolphin（KDE）。
 //! * macOS：Finder 快速動作（~/Library/Services）。
 
+use crate::i18n::tr;
 /// 殼層擴充的 CLSID，必須與 shell_ext/src/lib.rs 相同。
+/// 右鍵選單文字（壓縮、壓縮成 zip、解壓縮、解壓縮到這）。Linux／macOS 安裝時寫入檔案。
+#[allow(dead_code)]
+fn labels(en: bool) -> [&'static str; 4] {
+    if en {
+        ["Compress with AwayZip…", "Compress to zip with AwayZip", "Extract with AwayZip…", "Extract here with AwayZip"]
+    } else {
+        ["用AwayZip壓縮", "用AwayZip壓縮成 zip", "用AwayZip解壓縮", "用AwayZip解壓縮到這"]
+    }
+}
+
 #[cfg(windows)]
 pub const CLSID: &str = "{6B1D2F4A-8C3E-4E5B-9A7D-2F1C0B9E8A31}";
 
@@ -39,13 +50,13 @@ mod imp {
     }
 
     pub fn dll_path() -> Result<std::path::PathBuf, String> {
-        Ok(exe_path()?.with_file_name("awayzip_shell.dll"))
+        Ok(exe_path()?.with_file_name("AwayZipShell.dll"))
     }
 
     pub fn install() -> Result<String, String> {
         let dll = dll_path()?;
         if !dll.exists() {
-            return Err(format!("找不到 {}，請把它和 awayzip.exe 放在同一個資料夾。", dll.display()));
+            return Err(trf!("找不到 {}，請把它和 AwayZip.exe 放在同一個資料夾。", "{} not found. Put it in the same folder as AwayZip.exe.", dll.display()));
         }
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let (clsid, _) = hkcu
@@ -60,7 +71,7 @@ mod imp {
             key.set_value("", &CLSID).map_err(|e| e.to_string())?;
         }
         notify();
-        Ok("已加入檔案總管右鍵選單。\nWindows 11 請在右鍵選單點「顯示其他選項」（或按 Shift+F10）。".into())
+        Ok(tr("已加入檔案總管右鍵選單。\nWindows 11 請在右鍵選單點「顯示其他選項」（或按 Shift+F10）。", "Added to the Explorer context menu.\nOn Windows 11, choose \"Show more options\" (or press Shift+F10).").into())
     }
 
     pub fn uninstall() -> Result<String, String> {
@@ -70,7 +81,7 @@ mod imp {
         }
         let _ = hkcu.delete_subkey_all(format!(r"Software\Classes\CLSID\{CLSID}"));
         notify();
-        Ok("已從檔案總管右鍵選單移除。\n若 DLL 仍被檔案總管佔用，重新登入後即可刪除。".into())
+        Ok(tr("已從檔案總管右鍵選單移除。\n若 DLL 仍被檔案總管佔用，重新登入後即可刪除。", "Removed from the Explorer context menu.\nIf Explorer still holds the DLL, sign out and back in before deleting it.").into())
     }
 
     pub fn is_installed() -> bool {
@@ -91,7 +102,7 @@ mod imp {
     use std::path::PathBuf;
 
     fn data_dir() -> Result<PathBuf, String> {
-        dirs::data_dir().ok_or_else(|| "找不到使用者資料夾".to_string())
+        dirs::data_dir().ok_or_else(|| tr("找不到使用者資料夾", "User data folder not found").to_string())
     }
 
     fn write_exec(path: &PathBuf, content: &str) -> Result<(), String> {
@@ -103,6 +114,11 @@ mod imp {
     }
 
     fn files() -> Result<Vec<(PathBuf, String)>, String> {
+        files_for(crate::i18n::en())
+    }
+
+    fn files_for(en: bool) -> Result<Vec<(PathBuf, String)>, String> {
+        let [l0, l1, l2, l3] = labels(en);
         let exe = exe_path()?.to_string_lossy().to_string();
         let d = data_dir()?;
         let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
@@ -110,12 +126,7 @@ mod imp {
         let mut v = Vec::new();
         // Nautilus（GNOME 檔案）：右鍵 → 指令稿
         let ns = d.join("nautilus/scripts");
-        for (name, arg) in [
-            ("用AwayZip壓縮", "--compress"),
-            ("用AwayZip壓縮成 zip", "--compress-zip"),
-            ("用AwayZip解壓縮", "--extract"),
-            ("用AwayZip解壓縮到這", "--extract-here"),
-        ] {
+        for (name, arg) in [(l0, "--compress"), (l1, "--compress-zip"), (l2, "--extract"), (l3, "--extract-here")] {
             v.push((ns.join(name), format!("#!/bin/sh\nexec {ex} {arg} \"$@\"\n")));
         }
         // Nemo（Cinnamon）
@@ -123,19 +134,19 @@ mod imp {
         let exts = ARCHIVE_EXTS.join(";");
         v.push((
             na.join("awayzip-compress.nemo_action"),
-            format!("[Nemo Action]\nName=用AwayZip壓縮\nExec={exe} --compress %F\nSelection=notnone\nExtensions=any;\n"),
+            format!("[Nemo Action]\nName={l0}\nExec={exe} --compress %F\nSelection=notnone\nExtensions=any;\n"),
         ));
         v.push((
             na.join("awayzip-compress-zip.nemo_action"),
-            format!("[Nemo Action]\nName=用AwayZip壓縮成 \"%N.zip\"\nExec={exe} --compress-zip %F\nSelection=notnone\nExtensions=any;\n"),
+            format!("[Nemo Action]\nName={}\nExec={exe} --compress-zip %F\nSelection=notnone\nExtensions=any;\n", if en { "Compress to \"%N.zip\" with AwayZip" } else { "用AwayZip壓縮成 \"%N.zip\"" }),
         ));
         v.push((
             na.join("awayzip-extract.nemo_action"),
-            format!("[Nemo Action]\nName=用AwayZip解壓縮\nExec={exe} --extract %F\nSelection=notnone\nExtensions={exts};\n"),
+            format!("[Nemo Action]\nName={l2}\nExec={exe} --extract %F\nSelection=notnone\nExtensions={exts};\n"),
         ));
         v.push((
             na.join("awayzip-extract-here.nemo_action"),
-            format!("[Nemo Action]\nName=用AwayZip解壓縮到這\nExec={exe} --extract-here %F\nSelection=notnone\nExtensions={exts};\n"),
+            format!("[Nemo Action]\nName={l3}\nExec={exe} --extract-here %F\nSelection=notnone\nExtensions={exts};\n"),
         ));
         // Dolphin（KDE）
         let km = d.join("kio/servicemenus");
@@ -143,8 +154,8 @@ mod imp {
             km.join("awayzip-compress.desktop"),
             format!(
                 "[Desktop Entry]\nType=Service\nMimeType=all/all;\nActions=compress;compresszip;\nX-KDE-Priority=TopLevel\n\n\
-                 [Desktop Action compress]\nName=用AwayZip壓縮\nIcon=package-x-generic\nExec={ex} --compress %F\n\n\
-                 [Desktop Action compresszip]\nName=用AwayZip壓縮成 zip\nIcon=package-x-generic\nExec={ex} --compress-zip %F\n"
+                 [Desktop Action compress]\nName={l0}\nIcon=package-x-generic\nExec={ex} --compress %F\n\n\
+                 [Desktop Action compresszip]\nName={l1}\nIcon=package-x-generic\nExec={ex} --compress-zip %F\n"
             ),
         ));
         v.push((
@@ -154,29 +165,32 @@ mod imp {
                  application/x-tar;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-xz-compressed-tar;\
                  application/x-zstd-compressed-tar;application/gzip;application/x-bzip2;application/x-xz;application/zstd;\
                  application/x-cd-image;application/x-iso9660-image;\nActions=extract;extracthere;\nX-KDE-Priority=TopLevel\n\n\
-                 [Desktop Action extract]\nName=用AwayZip解壓縮\nIcon=archive-extract\nExec={ex} --extract %F\n\n\
-                 [Desktop Action extracthere]\nName=用AwayZip解壓縮到這\nIcon=archive-extract\nExec={ex} --extract-here %F\n"
+                 [Desktop Action extract]\nName={l2}\nIcon=archive-extract\nExec={ex} --extract %F\n\n\
+                 [Desktop Action extracthere]\nName={l3}\nIcon=archive-extract\nExec={ex} --extract-here %F\n"
             ),
         ));
         Ok(v)
     }
 
     pub fn install() -> Result<String, String> {
+        let _ = uninstall();
         for (p, c) in files()? {
             write_exec(&p, &c)?;
         }
-        Ok("已加入 Nautilus（指令稿子選單）、Nemo、Dolphin 的右鍵選單。\n可能需要重新開啟檔案管理員。".into())
+        Ok(tr("已加入 Nautilus（指令稿子選單）、Nemo、Dolphin 的右鍵選單。\n可能需要重新開啟檔案管理員。", "Added to the Nautilus (Scripts submenu), Nemo and Dolphin context menus.\nYou may need to restart the file manager.").into())
     }
 
     pub fn uninstall() -> Result<String, String> {
-        for (p, _) in files()? {
-            let _ = fs::remove_file(p);
+        for en in [false, true] {
+            for (p, _) in files_for(en)? {
+                let _ = fs::remove_file(p);
+            }
         }
-        Ok("已移除右鍵選單。".into())
+        Ok(tr("已移除右鍵選單。", "Removed from the context menu.").into())
     }
 
     pub fn is_installed() -> bool {
-        files().map(|f| f.iter().any(|(p, _)| p.exists())).unwrap_or(false)
+        [false, true].iter().any(|&en| files_for(en).map(|f| f.iter().any(|(p, _)| p.exists())).unwrap_or(false))
     }
 }
 
@@ -190,15 +204,13 @@ mod imp {
     use std::fs;
     use std::path::PathBuf;
 
-    const ITEMS: [(&str, &str, bool); 4] = [
-        ("用AwayZip壓縮", "--compress", false),
-        ("用AwayZip壓縮成 zip", "--compress-zip", false),
-        ("用AwayZip解壓縮", "--extract", true),
-        ("用AwayZip解壓縮到這", "--extract-here", true),
-    ];
+    fn items(en: bool) -> [(&'static str, &'static str, bool); 4] {
+        let [l0, l1, l2, l3] = labels(en);
+        [(l0, "--compress", false), (l1, "--compress-zip", false), (l2, "--extract", true), (l3, "--extract-here", true)]
+    }
 
     fn services_dir() -> Result<PathBuf, String> {
-        Ok(dirs::home_dir().ok_or("找不到家目錄")?.join("Library/Services"))
+        Ok(dirs::home_dir().ok_or(tr("找不到家目錄", "Home folder not found"))?.join("Library/Services"))
     }
 
     fn xml_escape(s: &str) -> String {
@@ -296,7 +308,8 @@ mod imp {
     pub fn install() -> Result<String, String> {
         let exe = exe_path()?.to_string_lossy().to_string();
         let dir = services_dir()?;
-        for (name, arg, archives_only) in ITEMS {
+        let _ = uninstall();
+        for (name, arg, archives_only) in items(crate::i18n::en()) {
             let base = dir.join(format!("{name}.workflow")).join("Contents");
             fs::create_dir_all(&base).map_err(|e| e.to_string())?;
             fs::write(base.join("Info.plist"), info_plist(name, archives_only)).map_err(|e| e.to_string())?;
@@ -304,20 +317,20 @@ mod imp {
             fs::write(base.join("document.wflow"), document_wflow(&cmd)).map_err(|e| e.to_string())?;
         }
         let _ = std::process::Command::new("/System/Library/CoreServices/pbs").arg("-update").status();
-        Ok("已加入 Finder 右鍵選單的「快速動作」。\n若沒有出現，請到「系統設定 → 鍵盤 → 鍵盤快速鍵 → 服務」勾選。".into())
+        Ok(tr("已加入 Finder 右鍵選單的「快速動作」。\n若沒有出現，請到「系統設定 → 鍵盤 → 鍵盤快速鍵 → 服務」勾選。", "Added Quick Actions to the Finder context menu.\nIf they don't appear, enable them in System Settings → Keyboard → Keyboard Shortcuts → Services.").into())
     }
 
     pub fn uninstall() -> Result<String, String> {
         let dir = services_dir()?;
-        for (name, _, _) in ITEMS {
+        for (name, _, _) in items(false).into_iter().chain(items(true)) {
             let _ = fs::remove_dir_all(dir.join(format!("{name}.workflow")));
         }
         let _ = std::process::Command::new("/System/Library/CoreServices/pbs").arg("-update").status();
-        Ok("已移除 Finder 快速動作。".into())
+        Ok(tr("已移除 Finder 快速動作。", "Removed the Finder Quick Actions.").into())
     }
 
     pub fn is_installed() -> bool {
-        services_dir().map(|d| d.join(format!("{}.workflow", ITEMS[0].0)).exists()).unwrap_or(false)
+        services_dir().map(|d| [false, true].iter().any(|&en| d.join(format!("{}.workflow", items(en)[0].0)).exists())).unwrap_or(false)
     }
 }
 

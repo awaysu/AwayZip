@@ -7,6 +7,7 @@ pub mod sevenz;
 pub mod tarfmt;
 pub mod zipfmt;
 
+use crate::i18n::tr;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -162,10 +163,10 @@ pub enum ArcError {
 impl fmt::Display for ArcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ArcError::Password { wrong: false } => write!(f, "需要密碼"),
-            ArcError::Password { wrong: true } => write!(f, "密碼錯誤"),
-            ArcError::Cancelled => write!(f, "已取消"),
-            ArcError::Unsupported(s) => write!(f, "不支援：{s}"),
+            ArcError::Password { wrong: false } => f.write_str(tr("需要密碼", "Password required")),
+            ArcError::Password { wrong: true } => f.write_str(tr("密碼錯誤", "Wrong password")),
+            ArcError::Cancelled => f.write_str(tr("已取消", "Cancelled")),
+            ArcError::Unsupported(s) => f.write_str(&trf!("不支援：{s}", "Not supported: {s}")),
             ArcError::Other(s) => write!(f, "{s}"),
         }
     }
@@ -419,7 +420,7 @@ pub fn local_naive_to_utc(t: NaiveDateTime) -> NaiveDateTime {
 // ---------------------------------------------------------------------------
 
 pub fn list(path: &Path, password: Option<&str>) -> ArcResult<Vec<Entry>> {
-    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported("無法辨識的壓縮檔格式".into()))?;
+    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported(tr("無法辨識的壓縮檔格式", "Unrecognized archive format").into()))?;
     let mut entries = match kind {
         Kind::Zip => zipfmt::list(path, password)?,
         Kind::SevenZ => sevenz::list(path, password)?,
@@ -439,7 +440,7 @@ pub struct ExtractOptions<'a> {
 }
 
 pub fn extract(path: &Path, opts: &ExtractOptions, progress: &Progress) -> ArcResult<()> {
-    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported("無法辨識的壓縮檔格式".into()))?;
+    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported(tr("無法辨識的壓縮檔格式", "Unrecognized archive format").into()))?;
     fs::create_dir_all(opts.dest)?;
     match kind {
         Kind::Zip => zipfmt::extract(path, opts, progress),
@@ -452,7 +453,7 @@ pub fn extract(path: &Path, opts: &ExtractOptions, progress: &Progress) -> ArcRe
 
 /// 測試壓縮檔完整性，回傳檢查過的檔案數。
 pub fn test(path: &Path, password: Option<&str>, progress: &Progress) -> ArcResult<usize> {
-    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported("無法辨識的壓縮檔格式".into()))?;
+    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported(tr("無法辨識的壓縮檔格式", "Unrecognized archive format").into()))?;
     match kind {
         Kind::Zip => zipfmt::test(path, password, progress),
         Kind::SevenZ => sevenz::test(path, password, progress),
@@ -464,13 +465,13 @@ pub fn test(path: &Path, password: Option<&str>, progress: &Progress) -> ArcResu
 
 /// 從壓縮檔刪除項目（資料夾會連同內容一起刪除）。
 pub fn delete_entries(path: &Path, items: &[String], password: Option<&str>, progress: &Progress) -> ArcResult<()> {
-    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported("無法辨識的壓縮檔格式".into()))?;
+    let kind = detect_any(path).ok_or_else(|| ArcError::Unsupported(tr("無法辨識的壓縮檔格式", "Unrecognized archive format").into()))?;
     let sel = Selection { items: items.to_vec(), strip_prefix: String::new() };
     match kind {
         Kind::Zip => zipfmt::delete(path, &sel, progress),
         Kind::SevenZ => sevenz::delete(path, &sel, password, progress),
         Kind::Tar | Kind::TarGz | Kind::TarBz2 | Kind::TarXz | Kind::TarZst => tarfmt::delete(path, kind, &sel, progress),
-        k => Err(ArcError::Unsupported(format!("{} 格式不支援刪除內容", k.label()))),
+        k => Err(ArcError::Unsupported(trf!("{} 格式不支援刪除內容", "Deleting items is not supported for {} archives", k.label()))),
     }
 }
 
@@ -567,12 +568,12 @@ impl Level {
     pub const ALL: [Level; 6] = [Level::Store, Level::Fastest, Level::Fast, Level::Normal, Level::Good, Level::Best];
     pub fn label(self) -> &'static str {
         match self {
-            Level::Store => "僅儲存",
-            Level::Fastest => "最快",
-            Level::Fast => "快",
-            Level::Normal => "一般",
-            Level::Good => "佳",
-            Level::Best => "最佳",
+            Level::Store => tr("僅儲存", "Store"),
+            Level::Fastest => tr("最快", "Fastest"),
+            Level::Fast => tr("快", "Fast"),
+            Level::Normal => tr("一般", "Normal"),
+            Level::Good => tr("佳", "Good"),
+            Level::Best => tr("最佳", "Best"),
         }
     }
     /// 0–9 的通用等級（僅儲存 = 0）。

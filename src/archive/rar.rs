@@ -1,5 +1,6 @@
 //! RAR：只支援列出與解壓縮（使用 RARLAB 的 unRAR 原始碼，依其授權不得用來建立 RAR）。
 
+use crate::i18n::tr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -13,8 +14,8 @@ fn map_err(e: UnrarError, has_password: bool) -> ArcError {
         Code::MissingPassword => ArcError::Password { wrong: false },
         Code::BadPassword => ArcError::Password { wrong: true },
         Code::BadData if has_password => ArcError::Password { wrong: true },
-        Code::EOpen => ArcError::Other("無法開啟 RAR（可能缺少分割檔）".into()),
-        _ => ArcError::Other(format!("RAR 錯誤：{e}")),
+        Code::EOpen => ArcError::Other(tr("無法開啟 RAR（可能缺少分割檔）", "Cannot open RAR (a volume may be missing)").into()),
+        _ => ArcError::Other(trf!("RAR 錯誤：{e}", "RAR error: {e}")),
     }
 }
 

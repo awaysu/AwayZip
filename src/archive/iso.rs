@@ -1,5 +1,6 @@
 //! ISO 光碟映像（唯讀）：UDF（Windows 安裝光碟、DVD）優先，其次 Joliet，最後 ISO 9660。
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
@@ -42,7 +43,7 @@ fn u64le(b: &[u8], o: usize) -> u64 {
 }
 
 fn bad(msg: &str) -> ArcError {
-    ArcError::Other(format!("ISO 格式錯誤：{msg}"))
+    ArcError::Other(trf!("ISO 格式錯誤：{msg}", "Invalid ISO image: {msg}"))
 }
 
 fn read_at(f: &mut File, off: u64, len: usize) -> ArcResult<Vec<u8>> {
@@ -198,7 +199,7 @@ fn read_iso9660(f: &mut File) -> ArcResult<Vec<Node>> {
     let (root, is_joliet) = match (joliet, primary) {
         (Some(j), _) => (j, true),
         (None, Some(p)) => (p, false),
-        _ => return Err(bad("找不到 ISO 9660 磁碟區描述")),
+        _ => return Err(bad(tr("找不到 ISO 9660 磁碟區描述", "ISO 9660 volume descriptor not found"))),
     };
     let mut out = Vec::new();
     iso_walk(f, root.0, root.1, "", is_joliet, &mut HashSet::new(), &mut out, 0)?;
@@ -411,7 +412,7 @@ fn has_udf(f: &mut File) -> bool {
 fn read_udf(f: &mut File) -> ArcResult<Vec<Node>> {
     let avdp = read_sector(f, 256)?;
     if u16le(&avdp, 0) != 2 {
-        return Err(bad("找不到 UDF 錨點"));
+        return Err(bad(tr("找不到 UDF 錨點", "UDF anchor not found")));
     }
     let vds_len = u32le(&avdp, 16) as u64;
     let vds_loc = u32le(&avdp, 20) as u64;
@@ -427,10 +428,10 @@ fn read_udf(f: &mut File) -> ArcResult<Vec<Node>> {
             _ => {}
         }
     }
-    let lvd = lvd.ok_or_else(|| bad("找不到 UDF 邏輯磁碟區"))?;
+    let lvd = lvd.ok_or_else(|| bad(tr("找不到 UDF 邏輯磁碟區", "UDF logical volume not found")))?;
     let bs = u32le(&lvd, 212) as u64;
     if !(512..=65536).contains(&bs) {
-        return Err(bad("UDF 區塊大小不正確"));
+        return Err(bad(tr("UDF 區塊大小不正確", "Invalid UDF block size")));
     }
     let fsd_lbn = u32le(&lvd, 252);
     let fsd_part = u16le(&lvd, 256);
@@ -483,14 +484,14 @@ fn read_udf(f: &mut File) -> ArcResult<Vec<Node>> {
         }
     }
 
-    let fsd_addr = udf.addr(fsd_part, fsd_lbn).ok_or_else(|| bad("UDF 檔案集描述位置錯誤"))?;
+    let fsd_addr = udf.addr(fsd_part, fsd_lbn).ok_or_else(|| bad(tr("UDF 檔案集描述位置錯誤", "Invalid UDF file set descriptor location")))?;
     let fsd = read_at(f, fsd_addr, bs as usize)?;
     if u16le(&fsd, 0) != 256 {
-        return Err(bad("找不到 UDF 檔案集描述"));
+        return Err(bad(tr("找不到 UDF 檔案集描述", "UDF file set descriptor not found")));
     }
     let root_lbn = u32le(&fsd, 404);
     let root_part = u16le(&fsd, 408);
-    let (_, root_len, _, root_ext) = udf_fe(f, &udf, root_part, root_lbn)?.ok_or_else(|| bad("UDF 根目錄錯誤"))?;
+    let (_, root_len, _, root_ext) = udf_fe(f, &udf, root_part, root_lbn)?.ok_or_else(|| bad(tr("UDF 根目錄錯誤", "Invalid UDF root directory")))?;
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     seen.insert((root_part, root_lbn));

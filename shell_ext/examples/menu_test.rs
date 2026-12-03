@@ -23,7 +23,7 @@ fn main() -> windows::core::Result<()> {
         let get: unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT =
             std::mem::transmute(GetProcAddress(lib, s!("DllGetClassObject")).expect("DllGetClassObject"));
         let mut factory: Option<IClassFactory> = None;
-        get(&awayzip_shell::CLSID_AWAYZIP, &IClassFactory::IID, &mut factory as *mut _ as *mut *mut c_void).ok()?;
+        get(&AwayZipShell::CLSID_AWAYZIP, &IClassFactory::IID, &mut factory as *mut _ as *mut *mut c_void).ok()?;
         let factory = factory.unwrap();
         let init: IShellExtInit = factory.CreateInstance(None)?;
 

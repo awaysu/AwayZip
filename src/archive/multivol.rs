@@ -1,5 +1,6 @@
 //! 分割壓縮檔（name.7z.001、name.7z.002 …）：讀取時串接，壓縮後切割。
 
+use crate::i18n::tr;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -35,7 +36,7 @@ impl MultiReader {
     pub fn open(first: &Path) -> io::Result<Self> {
         let paths = volume_paths(first);
         if paths.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "找不到分割檔"));
+            return Err(io::Error::new(io::ErrorKind::NotFound, tr("找不到分割檔", "Volume file not found")));
         }
         let mut files = Vec::new();
         let mut starts = Vec::new();

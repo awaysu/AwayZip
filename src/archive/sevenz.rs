@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use crate::i18n::tr;
 use std::io::{self, BufReader, BufWriter, Read, Seek};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -16,7 +17,7 @@ fn map_err(e: sevenz_rust2::Error, has_password: bool) -> ArcError {
         E::MaybeBadPassword(_) => ArcError::Password { wrong: has_password },
         E::ChecksumVerificationFailed if has_password => ArcError::Password { wrong: true },
         E::Io(io, _) | E::FileOpen(io, _) => io.into(),
-        other => ArcError::Other(format!("7z 錯誤：{other}")),
+        other => ArcError::Other(trf!("7z 錯誤：{other}", "7z error: {other}")),
     }
 }
 
@@ -230,7 +231,7 @@ pub fn compress(
 pub fn delete(path: &Path, sel: &Selection, password: Option<&str>, progress: &Progress) -> ArcResult<()> {
     let name = path.to_string_lossy().to_lowercase();
     if name.ends_with(".7z.001") {
-        return Err(ArcError::Unsupported("分割的 7z 壓縮檔不支援刪除內容".into()));
+        return Err(ArcError::Unsupported(tr("分割的 7z 壓縮檔不支援刪除內容", "Deleting items from split 7z archives is not supported").into()));
     }
     let mut reader = open_reader(path, password)?;
     let has_pw = password.is_some_and(|p| !p.is_empty());

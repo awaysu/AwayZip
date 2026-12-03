@@ -1,7 +1,17 @@
 [package]
 name = "awayzip"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
+description = "Cross-platform archiver: ZIP, 7z, TAR, GZ, BZ2, XZ, ZST, plus RAR and ISO extraction"
+authors = ["Chih-Wei Su (Awaysu)"]
+license = "MIT"
+repository = "https://github.com/awaysu/AwayZip"
+homepage = "https://www.awaysu.cc/software/awayzip"
+build = "build.rs"
+
+[[bin]]
+name = "AwayZip"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
@@ -25,11 +35,47 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate", "bzi
 zstd = "0.14.5"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Console", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_Common"] }
 winreg = "0.56.0"
 
 [workspace]
 members = [".", "shell_ext"]
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1"
+
+[package.metadata.deb]
+name = "awayzip"
+maintainer = "Chih-Wei Su (Awaysu)"
+copyright = "2026, Chih-Wei Su (Awaysu)"
+section = "utils"
+priority = "optional"
+extended-description = "AwayZip creates and extracts ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and TAR.ZST archives, and extracts RAR and ISO images. It has a two-pane file manager style interface and file manager context menu integration."
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libegl1, libgl1, libvulkan1"
+assets = [
+    ["target/release/AwayZip", "usr/bin/", "755"],
+    ["assets/linux/awayzip.desktop", "usr/share/applications/", "644"],
+    ["assets/awayzip.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["THIRD-PARTY-NOTICES.txt", "usr/share/doc/awayzip/", "644"],
+    ["LICENSE", "usr/share/doc/awayzip/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "awayzip"
+license = "MIT"
+summary = "Cross-platform archiver"
+assets = [
+    { source = "target/release/AwayZip", dest = "/usr/bin/AwayZip", mode = "755" },
+    { source = "assets/linux/awayzip.desktop", dest = "/usr/share/applications/awayzip.desktop", mode = "644" },
+    { source = "assets/awayzip.png", dest = "/usr/share/icons/hicolor/256x256/apps/awayzip.png", mode = "644" },
+    { source = "THIRD-PARTY-NOTICES.txt", dest = "/usr/share/doc/awayzip/THIRD-PARTY-NOTICES.txt", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/doc/awayzip/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"
+mesa-libEGL = "*"
 
 [profile.release]
 opt-level = 3

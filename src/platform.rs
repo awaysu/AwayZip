@@ -1,5 +1,6 @@
 //! 平台相關功能：磁碟清單、系統字碼頁、檔案類型名稱。
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -68,17 +69,17 @@ pub fn drives() -> Vec<PathBuf> {
 pub fn type_name(name: &str, is_dir: bool) -> String {
     static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     if is_dir {
-        return "資料夾".into();
+        return tr("資料夾", "Folder").into();
     }
     let ext = match name.rfind('.') {
         Some(i) if i > 0 => name[i + 1..].to_lowercase(),
-        _ => return "檔案".into(),
+        _ => return tr("檔案", "File").into(),
     };
     let cache = CACHE.get_or_init(Default::default);
     if let Some(s) = cache.lock().ok().and_then(|c| c.get(&ext).cloned()) {
         return s;
     }
-    let s = query_type_name(&ext).unwrap_or_else(|| format!("{} 檔案", ext.to_uppercase()));
+    let s = query_type_name(&ext).unwrap_or_else(|| trf!("{} 檔案", "{} File", ext.to_uppercase()));
     if let Ok(mut c) = cache.lock() {
         c.insert(ext, s.clone());
     }
@@ -130,4 +131,62 @@ pub fn format_size(n: u64) -> String {
 
 pub fn format_time(t: Option<chrono::NaiveDateTime>) -> String {
     t.map(|t| t.format("%Y/%m/%d %H:%M").to_string()).unwrap_or_default()
+}
+
+/// 系統的「瀏覽資料夾」對話框（Windows 的 FolderBrowserDialog / SHBrowseForFolder）。
+/// 其他平台回傳 Err(())，由呼叫端改用程式內建的資料夾選擇器。
+#[cfg(windows)]
+pub fn pick_folder(title: &str, initial: &std::path::Path) -> Result<Option<std::path::PathBuf>, ()> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+    use windows_sys::Win32::UI::Shell::{
+        BFFM_INITIALIZED, BFFM_SETSELECTIONW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW,
+        SHGetPathFromIDListW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+    unsafe extern "system" fn callback(hwnd: HWND, msg: u32, _lparam: LPARAM, data: LPARAM) -> i32 {
+        if msg == BFFM_INITIALIZED && data != 0 {
+            unsafe { SendMessageW(hwnd, BFFM_SETSELECTIONW, 1, data) };
+        }
+        0
+    }
+
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    let title_w = wide(std::ffi::OsStr::new(title));
+    let init_w = wide(initial.as_os_str());
+    let mut display = [0u16; 260];
+    unsafe {
+        // winit 已經以 STA 初始化 OLE；重複呼叫只會回傳 S_FALSE
+        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let bi = BROWSEINFOW {
+            hwndOwner: GetActiveWindow(),
+            pidlRoot: std::ptr::null_mut(),
+            pszDisplayName: display.as_mut_ptr(),
+            lpszTitle: title_w.as_ptr(),
+            ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+            lpfn: Some(callback),
+            lParam: init_w.as_ptr() as LPARAM,
+            iImage: 0,
+        };
+        let pidl = SHBrowseForFolderW(&bi);
+        if pidl.is_null() {
+            return Ok(None);
+        }
+        let mut buf = vec![0u16; 32768];
+        let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr());
+        CoTaskMemFree(pidl as *const _);
+        if ok == 0 {
+            return Ok(None);
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(0);
+        Ok(Some(std::ffi::OsString::from_wide(&buf[..len]).into()))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn pick_folder(_title: &str, _initial: &std::path::Path) -> Result<Option<std::path::PathBuf>, ()> {
+    Err(())
 }
