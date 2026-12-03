@@ -588,6 +588,8 @@ struct Settings {
     auto_show: bool,
     shell_installed: bool,
     shell_status: Option<String>,
+    types_registered: bool,
+    types_status: Option<String>,
 }
 
 struct PasswordPrompt {
@@ -1048,6 +1050,8 @@ impl App {
                     auto_show: self.cfg.auto_show_archive,
                     shell_installed: shell_integration::is_installed(),
                     shell_status: None,
+                    types_registered: shell_integration::assoc::is_registered(),
+                    types_status: None,
                 });
             }
             Action::ToggleShowAll => {
@@ -2004,6 +2008,48 @@ impl App {
                         .color(TEXT_WEAK),
                     );
                     if let Some(s) = &st.shell_status {
+                        ui.label(RichText::new(s).color(TEXT_WEAK));
+                    }
+                });
+                ui.add_space(6.0);
+                theme::group(ui, tr("預設開啟程式", "Default app"), |ui| {
+                    let supported = !cfg!(target_os = "macos");
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                        let c = if st.types_registered { Color32::from_rgb(46, 158, 68) } else { Color32::from_rgb(170, 170, 170) };
+                        ui.painter().circle_filled(r.center(), 5.0, c);
+                        ui.label(if st.types_registered {
+                            tr("壓縮檔已關聯到 AwayZip", "Archives are associated with AwayZip")
+                        } else {
+                            tr("尚未關聯", "Not associated")
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add_enabled(supported && st.types_registered, egui::Button::new(tr("取消關聯", "Remove"))).clicked() {
+                                st.types_status = Some(shell_integration::assoc::unregister().unwrap_or_else(|e| trf!("失敗：{e}", "Failed: {e}")));
+                                st.types_registered = shell_integration::assoc::is_registered();
+                            }
+                            if ui.add_enabled(supported, egui::Button::new(tr("用 AwayZip 開啟壓縮檔…", "Open archives with AwayZip…"))).clicked() {
+                                crate::i18n::set(st.lang);
+                                let r = shell_integration::assoc::register();
+                                crate::i18n::set(self.cfg.lang());
+                                if r.is_ok() {
+                                    shell_integration::assoc::open_default_apps();
+                                }
+                                st.types_status = Some(r.unwrap_or_else(|e| trf!("失敗：{e}", "Failed: {e}")));
+                                st.types_registered = shell_integration::assoc::is_registered();
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new(if supported {
+                            tr("ZIP、7z、RAR、TAR、GZ、BZ2、XZ、ZST 連按兩下就用 AwayZip 開啟", "Double-click ZIP, 7z, RAR, TAR, GZ, BZ2, XZ and ZST files to open them in AwayZip")
+                        } else {
+                            tr("macOS 目前不支援", "Not supported on macOS yet")
+                        })
+                        .small()
+                        .color(TEXT_WEAK),
+                    );
+                    if let Some(s) = &st.types_status {
                         ui.label(RichText::new(s).color(TEXT_WEAK));
                     }
                 });

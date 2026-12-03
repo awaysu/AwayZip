@@ -15,6 +15,10 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+    HBITMAP, HGDIOBJ, SelectObject,
+};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
@@ -84,7 +88,8 @@ pub fn archive_name(files: &[String]) -> String {
     let name = match files {
         [one] => {
             let n = file_name(one);
-            if std::path::Path::new(one).is_dir() { n } else { stem(&n) }
+            // 本身就是壓縮檔時保留完整檔名（aaa.csv.zip → aaa.csv.zip.zip），否則會和原檔同名
+            if std::path::Path::new(one).is_dir() || is_archive(one) { n } else { stem(&n) }
         }
         [first, ..] => std::path::Path::new(first)
             .parent()
@@ -214,10 +219,56 @@ fn cmd_of(code: u8) -> Cmd {
     }
 }
 
+/// 選單項目前面的圖示：從 AwayZip.exe 取出小圖示（依目前 DPI 的大小），畫成 32 位元含透明度的點陣圖。
+fn menu_bitmap() -> Option<HBITMAP> {
+    let exe = exe_path()?;
+    unsafe {
+        let size = GetSystemMetrics(SM_CXSMICON).max(16);
+        let mut hicon = HICON::default();
+        SHDefExtractIconW(&HSTRING::from(exe.as_os_str()), 0, 0, Some(&mut hicon), None, size as u32).ok().ok()?;
+        let bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size,
+                biHeight: -size, // 由上往下
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let dc = CreateCompatibleDC(None);
+        let mut bits = std::ptr::null_mut();
+        let bmp = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut bits, None, 0).ok();
+        if let Some(bmp) = bmp {
+            let old = SelectObject(dc, HGDIOBJ(bmp.0));
+            // 底色全透明；DrawIconEx 會畫出預乘透明度的像素，選單可以直接使用
+            let _ = DrawIconEx(dc, 0, 0, hicon, size, size, 0, None, DI_NORMAL);
+            SelectObject(dc, old);
+        }
+        let _ = DeleteDC(dc);
+        let _ = DestroyIcon(hicon);
+        bmp
+    }
+}
+
 #[implement(IShellExtInit, IContextMenu)]
 struct ContextMenu {
     files: RefCell<Vec<String>>,
     cmds: RefCell<Vec<u8>>,
+    /// 選單圖示，選單關閉、物件釋放時刪除
+    bitmap: RefCell<Option<HBITMAP>>,
+}
+
+impl Drop for ContextMenu {
+    fn drop(&mut self) {
+        if let Some(b) = self.bitmap.get_mut().take() {
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(b.0));
+            }
+        }
+    }
 }
 
 impl IShellExtInit_Impl for ContextMenu_Impl {
@@ -256,6 +307,10 @@ impl IContextMenu_Impl for ContextMenu_Impl {
             return HRESULT(0);
         }
         let items = menu_items(&files);
+        if self.bitmap.borrow().is_none() {
+            *self.bitmap.borrow_mut() = menu_bitmap();
+        }
+        let bitmap = *self.bitmap.borrow();
         let mut pos = indexmenu;
         let mut cmds = Vec::new();
         unsafe {
@@ -268,6 +323,15 @@ impl IContextMenu_Impl for ContextMenu_Impl {
                 }
                 let text = HSTRING::from(label.as_str());
                 if InsertMenuW(hmenu, pos, MF_BYPOSITION | MF_STRING, id as usize, &text).is_ok() {
+                    if let Some(b) = bitmap {
+                        let info = MENUITEMINFOW {
+                            cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+                            fMask: MIIM_BITMAP,
+                            hbmpItem: b,
+                            ..Default::default()
+                        };
+                        let _ = SetMenuItemInfoW(hmenu, pos, true, &info);
+                    }
                     pos += 1;
                 }
                 cmds.push(*code);
@@ -310,7 +374,7 @@ impl IClassFactory_Impl for Factory_Impl {
         if punkouter.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let unk: IUnknown = ContextMenu { files: RefCell::new(vec![]), cmds: RefCell::new(vec![]) }.into();
+        let unk: IUnknown = ContextMenu { files: RefCell::new(vec![]), cmds: RefCell::new(vec![]), bitmap: RefCell::new(None) }.into();
         unsafe { unk.query(riid, ppvobject).ok() }
     }
 

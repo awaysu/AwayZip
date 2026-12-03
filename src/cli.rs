@@ -8,6 +8,7 @@
 //! awayzip --extract-here <壓縮檔…>    解壓縮到壓縮檔所在的資料夾
 //! awayzip --list-file <檔案>          從檔案讀取路徑（每行一個，讀完即刪除）
 //! awayzip --register | --unregister   安裝/移除右鍵選單
+//! awayzip --register-types | --unregister-types   壓縮檔類型關聯到 AwayZip（讓壓縮檔可以用 AwayZip 開啟）
 //! awayzip --cli-list|--cli-test <壓縮檔> [密碼]
 //! awayzip --cli-extract <壓縮檔> <目的地> [密碼]
 //! awayzip --cli-compress <格式> <等級0-5> <輸出> <來源…> [--password 密碼] [--split 位元組]
@@ -51,12 +52,13 @@ pub fn parse(args: &[String]) -> Launch {
                     i += 1;
                 }
             }
-            "--register" | "--unregister" => {
+            "--register" | "--unregister" | "--register-types" | "--unregister-types" => {
                 attach_console();
-                let r = if a == "--register" {
-                    crate::shell_integration::install()
-                } else {
-                    crate::shell_integration::uninstall()
+                let r = match a {
+                    "--register" => crate::shell_integration::install(),
+                    "--unregister" => crate::shell_integration::uninstall(),
+                    "--register-types" => crate::shell_integration::assoc::register(),
+                    _ => crate::shell_integration::assoc::unregister(),
                 };
                 return Launch::Console(match r {
                     Ok(m) => {

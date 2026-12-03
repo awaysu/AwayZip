@@ -335,3 +335,171 @@ mod imp {
 }
 
 pub use imp::{install, is_installed, uninstall};
+
+// ---------------------------------------------------------------------------
+// 檔案類型關聯（讓壓縮檔可以用 AwayZip 開啟）
+// ---------------------------------------------------------------------------
+
+/// Windows：把 AwayZip 登錄成壓縮檔的處理程式，出現在「預設應用程式」和「開啟檔案」清單裡。
+/// Windows 10 起程式不能自己把自己設成預設，最後一步要由使用者在「設定」裡選，所以完成後開啟那一頁。
+#[cfg(windows)]
+pub mod assoc {
+    use super::*;
+    use winreg::RegKey;
+    use winreg::enums::*;
+
+    const PROGID: &str = "AwayZip.Archive";
+    const CAPS: &str = r"Software\AwayZip\Capabilities";
+    /// ISO 不列入：Windows 預設會掛載 ISO，大部分人不想改掉
+    pub const EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst"];
+
+    fn err(e: std::io::Error) -> String {
+        e.to_string()
+    }
+
+    pub fn register() -> Result<String, String> {
+        let exe = exe_path()?.to_string_lossy().to_string();
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (prog, _) = hkcu.create_subkey(format!(r"Software\Classes\{PROGID}")).map_err(err)?;
+        prog.set_value("", &tr("AwayZip 壓縮檔", "AwayZip archive")).map_err(err)?;
+        let (icon, _) = prog.create_subkey("DefaultIcon").map_err(err)?;
+        icon.set_value("", &format!("\"{exe}\",0")).map_err(err)?;
+        let (cmd, _) = prog.create_subkey(r"shell\open\command").map_err(err)?;
+        cmd.set_value("", &format!("\"{exe}\" \"%1\"")).map_err(err)?;
+
+        let (caps, _) = hkcu.create_subkey(CAPS).map_err(err)?;
+        caps.set_value("ApplicationName", &"AwayZip").map_err(err)?;
+        caps.set_value("ApplicationDescription", &tr("壓縮與解壓縮工具", "Archive manager")).map_err(err)?;
+        caps.set_value("ApplicationIcon", &format!("\"{exe}\",0")).map_err(err)?;
+        let (fa, _) = caps.create_subkey("FileAssociations").map_err(err)?;
+        let (reg_apps, _) = hkcu.create_subkey(r"Software\RegisteredApplications").map_err(err)?;
+        reg_apps.set_value("AwayZip", &CAPS).map_err(err)?;
+
+        let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
+        for ext in EXTS {
+            let dot = format!(".{ext}");
+            fa.set_value(&dot, &PROGID).map_err(err)?;
+            let (k, _) = hkcu.create_subkey(format!(r"Software\Classes\{dot}")).map_err(err)?;
+            let (owp, _) = k.create_subkey("OpenWithProgids").map_err(err)?;
+            owp.set_value(PROGID, &"").map_err(err)?;
+            // 還沒有任何程式處理的副檔名（例如沒裝其他壓縮程式時的 .7z），直接用 AwayZip 開啟
+            let current: String = hkcr.open_subkey(&dot).and_then(|k| k.get_value("")).unwrap_or_default();
+            if current.is_empty() {
+                k.set_value("", &PROGID).map_err(err)?;
+            }
+        }
+        super::imp_notify();
+        Ok(tr(
+            "已把 AwayZip 登錄為壓縮檔的開啟程式。\n接著在開啟的「預設應用程式」設定裡選 AwayZip，或在壓縮檔按右鍵 →「開啟檔案」→「選擇其他應用程式」→ AwayZip，並勾選「一律使用此應用程式」。",
+            "AwayZip is now registered for archive files.\nIn the Default apps settings that open next, choose AwayZip — or right-click an archive → Open with → Choose another app → AwayZip, and tick \"Always use this app\".",
+        )
+        .into())
+    }
+
+    pub fn unregister() -> Result<String, String> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        for ext in EXTS {
+            let dot = format!(".{ext}");
+            if let Ok(k) = hkcu.open_subkey_with_flags(format!(r"Software\Classes\{dot}"), KEY_ALL_ACCESS) {
+                if let Ok(owp) = k.open_subkey_with_flags("OpenWithProgids", KEY_ALL_ACCESS) {
+                    let _ = owp.delete_value(PROGID);
+                }
+                if k.get_value::<String, _>("").map(|v| v == PROGID).unwrap_or(false) {
+                    let _ = k.delete_value("");
+                }
+                // 只剩空的機碼（是我們建立的）就一併刪掉
+                let empty = |k: &RegKey| k.enum_keys().next().is_none() && k.enum_values().next().is_none();
+                if k.open_subkey("OpenWithProgids").map(|o| empty(&o)).unwrap_or(false) {
+                    let _ = k.delete_subkey("OpenWithProgids");
+                }
+                if empty(&k) {
+                    drop(k);
+                    let _ = hkcu.delete_subkey(format!(r"Software\Classes\{dot}"));
+                }
+            }
+        }
+        let _ = hkcu.delete_subkey_all(format!(r"Software\Classes\{PROGID}"));
+        let _ = hkcu.delete_subkey_all(CAPS);
+        if let Ok(k) = hkcu.open_subkey_with_flags(r"Software\RegisteredApplications", KEY_ALL_ACCESS) {
+            let _ = k.delete_value("AwayZip");
+        }
+        super::imp_notify();
+        Ok(tr("已取消壓縮檔與 AwayZip 的關聯。", "Archive file types are no longer associated with AwayZip.").into())
+    }
+
+    pub fn is_registered() -> bool {
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(format!(r"Software\Classes\{PROGID}")).is_ok()
+    }
+
+    /// 開啟 Windows「預設應用程式」設定（Windows 11 會直接跳到 AwayZip 那一頁）。
+    pub fn open_default_apps() {
+        let _ = open::that_detached("ms-settings:defaultapps?registeredAppUser=AwayZip");
+    }
+}
+
+#[cfg(windows)]
+fn imp_notify() {
+    use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
+}
+
+/// Linux：用 xdg-mime 把 awayzip.desktop 設成壓縮檔的預設程式（需要用 .deb / .rpm 安裝，才有 desktop 檔）。
+#[cfg(all(unix, not(target_os = "macos")))]
+pub mod assoc {
+    use super::*;
+    const DESKTOP: &str = "awayzip.desktop";
+    const MIMES: &[&str] = &[
+        "application/zip", "application/x-7z-compressed", "application/vnd.rar", "application/x-rar", "application/x-tar",
+        "application/x-compressed-tar", "application/x-bzip-compressed-tar", "application/x-xz-compressed-tar",
+        "application/x-zstd-compressed-tar", "application/gzip", "application/x-bzip2", "application/x-xz", "application/zstd",
+    ];
+
+    fn desktop_installed() -> bool {
+        let mut dirs = vec![std::path::PathBuf::from("/usr/share/applications"), std::path::PathBuf::from("/usr/local/share/applications")];
+        if let Some(d) = dirs::data_dir() {
+            dirs.push(d.join("applications"));
+        }
+        dirs.iter().any(|d| d.join(DESKTOP).exists())
+    }
+
+    pub fn register() -> Result<String, String> {
+        if !desktop_installed() {
+            return Err(tr("找不到 awayzip.desktop，請用 .deb 或 .rpm 安裝 AwayZip。", "awayzip.desktop not found. Install AwayZip from the .deb or .rpm package.").into());
+        }
+        let st = std::process::Command::new("xdg-mime").arg("default").arg(DESKTOP).args(MIMES).status().map_err(|e| e.to_string())?;
+        if !st.success() {
+            return Err(tr("xdg-mime 執行失敗", "xdg-mime failed").into());
+        }
+        Ok(tr("壓縮檔已改成用 AwayZip 開啟。", "Archives now open with AwayZip.").into())
+    }
+
+    pub fn unregister() -> Result<String, String> {
+        Ok(tr("請在檔案管理員的「開啟檔案」裡改選其他程式。", "Choose another app with \"Open With\" in your file manager.").into())
+    }
+
+    pub fn is_registered() -> bool {
+        std::process::Command::new("xdg-mime")
+            .args(["query", "default", "application/zip"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == DESKTOP)
+            .unwrap_or(false)
+    }
+
+    pub fn open_default_apps() {}
+}
+
+/// macOS：目前不支援（Finder 開啟檔案是透過 Apple Event 傳送，介面程式庫還收不到）。
+#[cfg(target_os = "macos")]
+pub mod assoc {
+    use super::*;
+    pub fn register() -> Result<String, String> {
+        Err(tr("macOS 目前不支援設定預設開啟程式。", "Setting the default app isn't supported on macOS yet.").into())
+    }
+    pub fn unregister() -> Result<String, String> {
+        Ok(String::new())
+    }
+    pub fn is_registered() -> bool {
+        false
+    }
+    pub fn open_default_apps() {}
+}

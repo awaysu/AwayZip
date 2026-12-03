@@ -175,11 +175,13 @@ pub fn split_ext(name: &str) -> (String, String) {
 }
 
 /// 「壓縮成 {名稱}.zip」的名稱：單一項目用它的名稱，多個項目用上層資料夾名稱。
+/// 一般檔案去掉副檔名（aaa.csv → aaa）；本身就是壓縮檔時保留完整檔名（aaa.csv.zip → aaa.csv.zip），
+/// 否則會和原本的壓縮檔同名。
 pub fn default_archive_name(sources: &[PathBuf]) -> String {
     match sources {
         [one] => {
             let n = file_name(one);
-            if one.is_dir() { n } else { split_ext(&n).0 }
+            if one.is_dir() || crate::archive::detect_by_name(&n).is_some() { n } else { split_ext(&n).0 }
         }
         [first, ..] => first
             .parent()

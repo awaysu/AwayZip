@@ -373,7 +373,10 @@ impl CompressDlg {
             });
         });
 
-        if self.dest().exists() {
+        if self.dest_is_source() {
+            ui.add_space(4.0);
+            ui.colored_label(ui.visuals().error_fg_color, tr("壓縮檔不能和要壓縮的檔案同名，請換一個名稱。", "The archive can't have the same name as a file being compressed. Choose another name."));
+        } else if self.dest().exists() {
             ui.add_space(4.0);
             ui.colored_label(ui.visuals().warn_fg_color, tr("檔案已存在，將會覆寫。", "The file already exists and will be overwritten."));
         }
@@ -404,9 +407,19 @@ impl CompressDlg {
         }
     }
 
+    /// 輸出檔就是要壓縮的檔案之一（壓縮時會蓋掉正在讀取的原檔）
+    fn dest_is_source(&self) -> bool {
+        let d = self.dest();
+        let d = std::fs::canonicalize(&d).unwrap_or(d);
+        self.sources.iter().any(|s| std::fs::canonicalize(s).map(|s| s == d).unwrap_or(false))
+    }
+
     fn validate(&self) -> Result<Op, String> {
         if self.name.trim().is_empty() {
             return Err(tr("請輸入壓縮檔名稱", "Enter an archive name").into());
+        }
+        if self.dest_is_source() {
+            return Err(tr("壓縮檔不能和要壓縮的檔案同名，請換一個名稱。", "The archive can't have the same name as a file being compressed. Choose another name.").into());
         }
         if self.dir_text.trim().is_empty() {
             return Err(tr("請輸入儲存位置", "Enter a destination folder").into());

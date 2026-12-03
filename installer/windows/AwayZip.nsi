@@ -135,6 +135,7 @@ SectionEnd
 
 Section "Uninstall"
   ExecWait '"$INSTDIR\AwayZip.exe" --unregister'
+  ExecWait '"$INSTDIR\AwayZip.exe" --unregister-types'
   Delete "$INSTDIR\AwayZip.exe"
   Delete /REBOOTOK "$INSTDIR\AwayZipShell.dll"
   Delete /REBOOTOK "$INSTDIR\AwayZipShell.dll.old"

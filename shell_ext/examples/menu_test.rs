@@ -50,7 +50,26 @@ fn main() -> windows::core::Result<()> {
             if n == 0 {
                 println!("  ──────");
             } else {
-                println!("  [{}] {}", id as i32 - 100, String::from_utf16_lossy(&buf[..n as usize]));
+                let mut info = MENUITEMINFOW { cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_BITMAP, ..Default::default() };
+                let _ = GetMenuItemInfoW(hmenu, i as u32, true, &mut info);
+                let mut bm = windows::Win32::Graphics::Gdi::BITMAP::default();
+                let icon = if info.hbmpItem.is_invalid() {
+                    "無圖示".to_string()
+                } else {
+                    windows::Win32::Graphics::Gdi::GetObjectW(
+                        windows::Win32::Graphics::Gdi::HGDIOBJ(info.hbmpItem.0),
+                        std::mem::size_of_val(&bm) as i32,
+                        Some(&mut bm as *mut _ as *mut c_void),
+                    );
+                    // 存成原始 BGRA 讓測試腳本檢查
+                    if let Ok(path) = std::env::var("MENU_ICON_DUMP") {
+                        let len = (bm.bmWidthBytes * bm.bmHeight) as usize;
+                        let px = std::slice::from_raw_parts(bm.bmBits as *const u8, len);
+                        let _ = std::fs::write(&path, px);
+                    }
+                    format!("圖示 {}x{} {}bpp", bm.bmWidth, bm.bmHeight, bm.bmBitsPixel)
+                };
+                println!("  [{}] {}  ({icon})", id as i32 - 100, String::from_utf16_lossy(&buf[..n as usize]));
             }
         }
         if let Some(n) = invoke {
