@@ -85,7 +85,7 @@ sudo apt install build-essential libxkbcommon-dev libwayland-dev libxcursor-dev 
 
 ### 打包安裝檔
 
-- **Windows**：用 NSIS 3：`makensis /DVERSION=1.0.2 /DSRC=<放 AwayZip.exe、AwayZipShell.dll、THIRD-PARTY-NOTICES.txt 的資料夾> installer\windows\AwayZip.nsi`
+- **Windows**：用 NSIS 3：`makensis /DVERSION=1.0.3 /DSRC=<放 AwayZip.exe、AwayZipShell.dll、THIRD-PARTY-NOTICES.txt 的資料夾> installer\windows\AwayZip.nsi`
 - **Linux**：`cargo install cargo-deb cargo-generate-rpm`，然後 `cargo build --release && cargo deb && cargo generate-rpm`（設定在 `Cargo.toml` 的 `[package.metadata.deb]`、`[package.metadata.generate-rpm]`）
 - **macOS**：`installer/macos/build_dmg.sh`（建置 Universal 版、包成 `AwayZip.app`，可選擇簽章與公證，再做成 DMG）
 

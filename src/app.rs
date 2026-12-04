@@ -2217,7 +2217,7 @@ impl App {
                     });
                     ui.add_space(8.0);
                     let frac = if total > 0 { (done as f32 / total as f32).min(1.0) } else { 0.0 };
-                    let bar = egui::ProgressBar::new(frac).desired_height(18.0).corner_radius(2).fill(Color32::from_rgb(6, 176, 37));
+                    let bar = egui::ProgressBar::new(frac).desired_height(18.0).corner_radius(2).fill(theme::ACCENT);
                     ui.add(if total > 0 { bar.show_percentage() } else { bar.animate(true) });
                     ui.add_space(4.0);
                     let remain = if done > 0 && total > done {

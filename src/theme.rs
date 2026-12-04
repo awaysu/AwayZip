@@ -10,12 +10,15 @@ pub const BORDER: Color32 = Color32::from_rgb(214, 214, 214);
 pub const BORDER_DARK: Color32 = Color32::from_rgb(173, 173, 173);
 pub const TEXT: Color32 = Color32::from_rgb(28, 28, 28);
 pub const TEXT_WEAK: Color32 = Color32::from_rgb(110, 110, 110);
-pub const HEADER_TEXT: Color32 = Color32::from_rgb(76, 96, 122);
-pub const HOVER: Color32 = Color32::from_rgb(229, 243, 255);
-pub const HOVER_BORDER: Color32 = Color32::from_rgb(204, 232, 255);
-pub const SELECTED: Color32 = Color32::from_rgb(204, 232, 255);
-pub const SELECTED_BORDER: Color32 = Color32::from_rgb(153, 209, 255);
-pub const ACCENT: Color32 = Color32::from_rgb(0, 120, 215);
+pub const HEADER_TEXT: Color32 = Color32::from_rgb(88, 88, 88);
+pub const HOVER: Color32 = Color32::from_rgb(232, 232, 232);
+pub const HOVER_BORDER: Color32 = Color32::from_rgb(204, 204, 204);
+pub const SELECTED: Color32 = Color32::from_rgb(218, 218, 218);
+pub const SELECTED_BORDER: Color32 = Color32::from_rgb(168, 168, 168);
+/// 主色（灰階）
+pub const ACCENT: Color32 = Color32::from_rgb(96, 96, 96);
+/// 主色的深色（按下時的外框）
+pub const ACCENT_DARK: Color32 = Color32::from_rgb(56, 56, 56);
 
 pub fn apply(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Light);
@@ -53,21 +56,21 @@ pub fn apply(ctx: &egui::Context) {
         w.inactive.fg_stroke = Stroke::new(1.0, TEXT);
         w.inactive.corner_radius = CornerRadius::same(3);
 
-        w.hovered.weak_bg_fill = Color32::from_rgb(229, 241, 251);
-        w.hovered.bg_fill = Color32::from_rgb(229, 241, 251);
+        w.hovered.weak_bg_fill = HOVER;
+        w.hovered.bg_fill = HOVER;
         w.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
         w.hovered.fg_stroke = Stroke::new(1.0, TEXT);
         w.hovered.corner_radius = CornerRadius::same(3);
         w.hovered.expansion = 0.0;
 
-        w.active.weak_bg_fill = Color32::from_rgb(204, 228, 247);
-        w.active.bg_fill = Color32::from_rgb(204, 228, 247);
-        w.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0, 84, 153));
+        w.active.weak_bg_fill = SELECTED;
+        w.active.bg_fill = SELECTED;
+        w.active.bg_stroke = Stroke::new(1.0, ACCENT_DARK);
         w.active.fg_stroke = Stroke::new(1.0, TEXT);
         w.active.corner_radius = CornerRadius::same(3);
         w.active.expansion = 0.0;
 
-        w.open.weak_bg_fill = Color32::from_rgb(204, 228, 247);
+        w.open.weak_bg_fill = SELECTED;
         w.open.bg_stroke = Stroke::new(1.0, ACCENT);
         w.open.corner_radius = CornerRadius::same(3);
 

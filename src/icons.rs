@@ -118,15 +118,15 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon) {
         Icon::Find => find(p, &b),
         Icon::Info => circle_glyph(p, &b, rgb(36, 110, 214), "i"),
         Icon::App | Icon::ShowAll => archive(p, &b),
-        Icon::Question => circle_glyph(p, &b, rgb(36, 110, 214), "?"),
+        Icon::Question => circle_glyph(p, &b, GRAY, "?"),
         Icon::Error => badge(p, &b, rgb(210, 48, 48), Badge::Cross),
         Icon::Warning => warning(p, &b),
         Icon::Lock => lock(p, &b),
         Icon::Settings => gear(p, &b),
         Icon::Desktop => desktop(p, &b),
         Icon::Downloads => {
-            folder(p, &b.sub(0.0, 0.1, 1.0, 1.0));
-            arrow_down(p, &b.sub(0.3, 0.0, 0.7, 0.72), rgb(36, 110, 214));
+            folder_gray(p, &b.sub(0.0, 0.1, 1.0, 1.0));
+            arrow_down(p, &b.sub(0.3, 0.0, 0.7, 0.72), rgb(70, 70, 70));
         }
     }
 }
@@ -154,21 +154,32 @@ fn file(p: &Painter, b: &Box2) {
     }
 }
 
-/// 壓縮檔：藍色盒子加拉鍊。
+/// 圖示的主色（灰階），和工作列圖示一致。
+const GRAY: Color32 = Color32::from_rgb(104, 104, 104);
+
+/// 灰色資料夾（位址列按鈕用；清單裡的資料夾維持黃色）。
+fn folder_gray(p: &Painter, b: &Box2) {
+    let dark = rgb(100, 100, 100);
+    p.rect(b.rect(0.06, 0.17, 0.46, 0.34), 1.5, rgb(170, 170, 170), Stroke::new(1.0, dark), StrokeKind::Inside);
+    p.rect(b.rect(0.06, 0.26, 0.94, 0.86), 1.5, rgb(190, 190, 190), Stroke::new(1.0, dark), StrokeKind::Inside);
+    p.rect(b.rect(0.06, 0.38, 0.94, 0.86), 1.5, rgb(222, 222, 222), Stroke::new(1.0, dark), StrokeKind::Inside);
+}
+
+/// 壓縮檔：灰色盒子加拉鍊。
 fn archive(p: &Painter, b: &Box2) {
     let body = b.rect(0.14, 0.1, 0.86, 0.92);
-    p.rect(body, b.s(0.08), rgb(74, 128, 226), Stroke::new(1.0, rgb(44, 88, 176)), StrokeKind::Inside);
-    p.rect_filled(b.rect(0.16, 0.12, 0.84, 0.32), b.s(0.06), rgb(118, 160, 240));
+    p.rect(body, b.s(0.08), rgb(150, 150, 150), Stroke::new(1.0, rgb(96, 96, 96)), StrokeKind::Inside);
+    p.rect_filled(b.rect(0.16, 0.12, 0.84, 0.32), b.s(0.06), rgb(190, 190, 190));
     // 拉鍊齒
     let n = 6;
     for i in 0..n {
         let y0 = 0.14 + i as f32 * 0.075;
         let (x0, x1) = if i % 2 == 0 { (0.44, 0.52) } else { (0.48, 0.56) };
-        p.rect_filled(b.rect(x0, y0, x1, y0 + 0.055), 0.0, if i % 2 == 0 { rgb(236, 242, 255) } else { rgb(205, 218, 245) });
+        p.rect_filled(b.rect(x0, y0, x1, y0 + 0.055), 0.0, if i % 2 == 0 { rgb(248, 248, 248) } else { rgb(222, 222, 222) });
     }
     // 拉頭
-    p.rect(b.rect(0.4, 0.6, 0.6, 0.8), b.s(0.04), rgb(48, 64, 104), Stroke::new(1.0, rgb(30, 40, 70)), StrokeKind::Inside);
-    p.rect_filled(b.rect(0.46, 0.66, 0.54, 0.74), 0.0, rgb(150, 170, 210));
+    p.rect(b.rect(0.4, 0.6, 0.6, 0.8), b.s(0.04), rgb(68, 68, 68), Stroke::new(1.0, rgb(44, 44, 44)), StrokeKind::Inside);
+    p.rect_filled(b.rect(0.46, 0.66, 0.54, 0.74), 0.0, rgb(196, 196, 196));
 }
 
 fn arrow_down(p: &Painter, b: &Box2, color: Color32) {
@@ -189,13 +200,13 @@ fn arrow_down(p: &Painter, b: &Box2, color: Color32) {
 }
 
 fn up(p: &Painter, b: &Box2) {
-    let c = rgb(46, 130, 210);
+    let c = GRAY;
     p.add(Shape::convex_polygon(vec![b.p(0.5, 0.1), b.p(0.9, 0.55), b.p(0.1, 0.55)], c, Stroke::NONE));
     p.rect_filled(b.rect(0.36, 0.5, 0.64, 0.9), 0.0, c);
 }
 
 fn refresh(p: &Painter, b: &Box2) {
-    let c = rgb(46, 150, 70);
+    let c = GRAY;
     let center = b.p(0.5, 0.52);
     let r = b.s(0.32);
     let pts: Vec<Pos2> = (0..=24)
@@ -306,10 +317,10 @@ fn gear(p: &Painter, b: &Box2) {
 }
 
 fn desktop(p: &Painter, b: &Box2) {
-    let edge = rgb(60, 70, 85);
-    p.rect(b.rect(0.06, 0.12, 0.94, 0.74), b.s(0.05), rgb(70, 80, 95), Stroke::new(1.0, edge), StrokeKind::Inside);
-    p.rect_filled(b.rect(0.12, 0.18, 0.88, 0.68), 0.0, rgb(64, 150, 230));
-    p.rect_filled(b.rect(0.12, 0.5, 0.88, 0.68), 0.0, rgb(90, 180, 110));
+    let edge = rgb(64, 64, 64);
+    p.rect(b.rect(0.06, 0.12, 0.94, 0.74), b.s(0.05), rgb(80, 80, 80), Stroke::new(1.0, edge), StrokeKind::Inside);
+    p.rect_filled(b.rect(0.12, 0.18, 0.88, 0.68), 0.0, rgb(200, 200, 200));
+    p.rect_filled(b.rect(0.12, 0.5, 0.88, 0.68), 0.0, rgb(160, 160, 160));
     p.rect_filled(b.rect(0.42, 0.74, 0.58, 0.86), 0.0, edge);
     p.rect_filled(b.rect(0.26, 0.84, 0.74, 0.92), b.s(0.03), edge);
 }
