@@ -1,6 +1,6 @@
 [package]
 name = "awayzip_shell"
-version = "1.0.3"
+version = "1.0.4"
 license = "MIT"
 edition = "2024"
 description = "AwayZip 檔案總管右鍵選單（IContextMenu 殼層擴充）"
