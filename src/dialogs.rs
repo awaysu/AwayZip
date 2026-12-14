@@ -489,7 +489,7 @@ impl ExtractDlg {
             selection,
             base: dir,
             make_sub: true,
-            overwrite: Overwrite::Overwrite,
+            overwrite: Overwrite::Ask,
             dest_text: String::new(),
             last_auto: None,
             browse: None,
@@ -548,6 +548,7 @@ impl ExtractDlg {
         }
         ui.add_space(8.0);
         theme::group(ui, tr("覆寫方式", "Overwrite mode"), |ui| {
+            ui.radio_value(&mut self.overwrite, Overwrite::Ask, tr("覆寫已存在的檔案-先詢問", "Overwrite existing files - ask first"));
             ui.radio_value(&mut self.overwrite, Overwrite::Overwrite, tr("覆寫已存在的檔案", "Overwrite existing files"));
             ui.radio_value(&mut self.overwrite, Overwrite::Skip, tr("略過已存在的檔案", "Skip existing files"));
         });

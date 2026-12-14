@@ -12,7 +12,8 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use chrono::NaiveDateTime;
@@ -208,6 +209,26 @@ pub struct Progress {
     pub done: AtomicU64,
     pub current: Mutex<String>,
     pub cancel: AtomicBool,
+    /// 等使用者回答同名檔案問題所花的毫秒數（計算經過時間時要扣掉）
+    pub waited_ms: AtomicU64,
+    ask: Mutex<AskState>,
+    answered: Condvar,
+}
+
+/// 目的地已經有同名檔案，等使用者決定。
+#[derive(Clone, Debug)]
+pub struct Conflict {
+    pub target: PathBuf,
+    /// 選「取新名稱」時會用的路徑（xxx_1.xxx）
+    pub renamed: PathBuf,
+}
+
+#[derive(Default)]
+struct AskState {
+    pending: Option<Conflict>,
+    answer: Option<Overwrite>,
+    /// 「後續檔案都…」選的方式，對同一次工作之後的檔案都有效
+    rest: Option<Overwrite>,
 }
 
 impl Progress {
@@ -228,6 +249,48 @@ impl Progress {
     }
     pub fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// 介面用：目前等待使用者決定的同名檔案。
+    pub fn conflict(&self) -> Option<Conflict> {
+        self.ask.lock().ok()?.pending.clone()
+    }
+
+    /// 介面用：回答目前的同名檔案問題；`rest` = 後續檔案都照這個方式處理。
+    pub fn answer(&self, how: Overwrite, rest: bool) {
+        if let Ok(mut a) = self.ask.lock()
+            && a.pending.take().is_some()
+        {
+            a.answer = Some(how);
+            if rest {
+                a.rest = Some(how);
+            }
+            self.answered.notify_all();
+        }
+    }
+
+    /// 工作執行緒用：停下來等使用者決定同名檔案要怎麼處理。
+    fn ask_overwrite(&self, target: &Path) -> ArcResult<Overwrite> {
+        let poisoned = || ArcError::Other("lock poisoned".into());
+        let mut a = self.ask.lock().map_err(|_| poisoned())?;
+        if let Some(how) = a.rest {
+            return Ok(how);
+        }
+        a.answer = None;
+        a.pending = Some(Conflict { target: target.to_path_buf(), renamed: numbered_path(target) });
+        let started = Instant::now();
+        let how = loop {
+            if let Some(how) = a.answer.take() {
+                break Ok(how);
+            }
+            if self.is_cancelled() {
+                a.pending = None;
+                break Err(ArcError::Cancelled);
+            }
+            a = self.answered.wait_timeout(a, Duration::from_millis(100)).map_err(|_| poisoned())?.0;
+        };
+        self.waited_ms.fetch_add(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+        how
     }
 }
 
@@ -274,8 +337,12 @@ impl<W: Write> Write for ProgressWriter<'_, W> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overwrite {
+    /// 每遇到同名檔案就詢問
+    Ask,
     Overwrite,
     Skip,
+    /// 取新名稱（xxx_1.xxx）
+    Rename,
 }
 
 /// 解壓縮時要選哪些項目、要去掉哪個前綴。
@@ -358,17 +425,29 @@ fn sanitize_component(s: &str) -> String {
     }
 }
 
-/// 準備要寫的檔案路徑：建立上層資料夾，依覆寫設定決定是否要寫。
-pub fn prepare_file(target: &Path, ow: Overwrite) -> ArcResult<bool> {
+/// 還沒被使用的新名稱：aaa.zip → aaa_1.zip、aaa_2.zip…
+fn numbered_path(p: &Path) -> PathBuf {
+    let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let (stem, ext) = crate::ops::split_ext(&name);
+    (1u64..)
+        .map(|i| p.with_file_name(format!("{stem}_{i}{ext}")))
+        .find(|c| c.symlink_metadata().is_err())
+        .expect("unused file name")
+}
+
+/// 準備要寫的檔案路徑：建立上層資料夾，依覆寫設定決定要寫到哪裡；None = 略過這個檔案。
+pub fn prepare_file(target: &Path, ow: Overwrite, progress: &Progress) -> ArcResult<Option<PathBuf>> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
     if target.exists() {
-        match ow {
-            Overwrite::Skip => return Ok(false),
+        let how = if ow == Overwrite::Ask { progress.ask_overwrite(target)? } else { ow };
+        match how {
+            Overwrite::Skip | Overwrite::Ask => return Ok(None),
+            Overwrite::Rename => return Ok(Some(numbered_path(target))),
             Overwrite::Overwrite => {
                 if target.is_dir() {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 // 唯讀檔先解除唯讀
                 if let Ok(meta) = fs::metadata(target) {
@@ -382,7 +461,7 @@ pub fn prepare_file(target: &Path, ow: Overwrite) -> ArcResult<bool> {
             }
         }
     }
-    Ok(true)
+    Ok(Some(target.to_path_buf()))
 }
 
 /// 設定檔案修改時間；`t` 為本機時間。
@@ -710,4 +789,97 @@ pub fn tmp_path_for(path: &Path) -> PathBuf {
         "{}.awayzip-tmp",
         path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 依序回答同名檔案的問題，回傳被問到的檔名。
+    fn extract_answering(arc: &Path, dest: &Path, answers: &[(Overwrite, bool)]) -> (ArcResult<()>, Vec<String>) {
+        let progress = Progress::default();
+        let finished = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let ui = s.spawn(|| {
+                let mut asked = vec![];
+                while !finished.load(Ordering::Relaxed) {
+                    if let Some(c) = progress.conflict() {
+                        match answers.get(asked.len()) {
+                            Some((how, rest)) => progress.answer(*how, *rest),
+                            None => progress.cancel.store(true, Ordering::Relaxed),
+                        }
+                        asked.push(crate::ops::file_name(&c.target));
+                        if progress.is_cancelled() {
+                            break;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                asked
+            });
+            let opts = ExtractOptions { dest, password: None, selection: &Selection::all(), overwrite: Overwrite::Ask };
+            let r = extract(arc, &opts, &progress);
+            finished.store(true, Ordering::Relaxed);
+            (r, ui.join().unwrap())
+        })
+    }
+
+    #[test]
+    fn asks_before_overwriting() {
+        let root = std::env::temp_dir().join(format!("awayzip-ask-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let names = ["a.txt", "b.txt", "c.tar.gz", "d.txt"];
+        let src = root.join("src");
+        fs::create_dir_all(&src).unwrap();
+        for n in names {
+            fs::write(src.join(n), "new").unwrap();
+        }
+        let sources: Vec<PathBuf> = names.iter().map(|n| src.join(n)).collect();
+        for format in [OutFormat::Zip, OutFormat::SevenZ, OutFormat::Tar, OutFormat::TarGz] {
+            let arc = root.join(format!("t.{}", format.ext()));
+            let opts = CompressOptions { format, level: Level::Normal, password: None, split_size: None };
+            compress(&sources, &arc, &opts, &Progress::default()).unwrap();
+            let dest = root.join("out");
+            let reset = || {
+                let _ = fs::remove_dir_all(&dest);
+                fs::create_dir_all(&dest).unwrap();
+                for n in names {
+                    fs::write(dest.join(n), "old").unwrap();
+                }
+            };
+            let read = |n: &str| fs::read_to_string(dest.join(n)).unwrap_or_default();
+
+            // 沒有同名檔案時不詢問
+            let _ = fs::remove_dir_all(&dest);
+            let (r, asked) = extract_answering(&arc, &dest, &[]);
+            assert!(r.is_ok() && asked.is_empty());
+
+            // 覆寫、略過、新名稱、後續都新名稱
+            reset();
+            fs::write(dest.join("d_1.txt"), "old").unwrap();
+            use Overwrite::{Overwrite as O, Rename as R, Skip as S};
+            let (r, asked) = extract_answering(&arc, &dest, &[(O, false), (S, false), (R, true)]);
+            assert!(r.is_ok());
+            assert_eq!(asked, names[..3]);
+            assert_eq!((read("a.txt"), read("b.txt")), ("new".into(), "old".into()));
+            assert_eq!((read("c.tar.gz"), read("c_1.tar.gz")), ("old".into(), "new".into()));
+            assert_eq!((read("d.txt"), read("d_1.txt"), read("d_2.txt")), ("old".into(), "old".into(), "new".into()));
+
+            // 後續都覆寫／都略過：只問一次
+            for (how, text) in [(O, "new"), (S, "old")] {
+                reset();
+                let (r, asked) = extract_answering(&arc, &dest, &[(how, true)]);
+                assert!(r.is_ok());
+                assert_eq!(asked.len(), 1);
+                assert!(names.iter().all(|n| read(n) == text));
+            }
+
+            // 詢問時取消：原檔不變
+            reset();
+            let (r, _) = extract_answering(&arc, &dest, &[]);
+            assert!(matches!(r, Err(ArcError::Cancelled)));
+            assert!(names.iter().all(|n| read(n) == "old"));
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 }

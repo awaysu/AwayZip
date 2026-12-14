@@ -119,11 +119,11 @@ pub fn extract(path: &Path, opts: &ExtractOptions, progress: &Progress) -> ArcRe
                 return Ok(());
             }
             progress.set_current(target.display().to_string());
-            if !prepare_file(&target, opts.overwrite)? {
+            let Some(target) = prepare_file(&target, opts.overwrite, progress)? else {
                 let mut sink = ProgressWriter { inner: io::sink(), progress };
                 io::copy(data, &mut sink)?;
                 return Ok(());
-            }
+            };
             let out = File::create(&target)?;
             let mut w = ProgressWriter { inner: BufWriter::new(out), progress };
             let res = io::copy(data, &mut w).and_then(|_| io::Write::flush(&mut w));

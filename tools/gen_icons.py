@@ -1,6 +1,7 @@
 """產生程式圖示：assets/awayzip.ico（Windows）、assets/awayzip.png（Linux）、assets/AwayZip.iconset（macOS，用 iconutil 轉 icns）。
 
-來源是 assets/app.png（使用者繪製的程式圖示）；沒有這個檔時改畫內建的藍色壓縮檔圖案。
+同時產生程式內「關於」等處用的 assets/app.png。
+來源是 assets/icon-src/app.png（1024×1024 的程式圖示）；沒有這個檔時改畫內建的藍色壓縮檔圖案。
 用法（在專案根目錄）：python tools/gen_icons.py
 """
 import os
@@ -38,7 +39,7 @@ def draw() -> Image.Image:
 def main():
     root = os.path.join(os.path.dirname(__file__), "..", "assets")
     os.makedirs(root, exist_ok=True)
-    src = os.path.join(root, "app.png")
+    src = os.path.join(root, "icon-src", "app.png")
     big = Image.open(src).convert("RGBA") if os.path.exists(src) else draw()
     # 裁掉四周的透明邊，再補成正方形：圖示在工作列上才會和其他程式一樣大
     box = big.getchannel("A").getbbox()
@@ -48,15 +49,19 @@ def main():
         sq = Image.new("RGBA", (n, n), (0, 0, 0, 0))
         sq.alpha_composite(big, ((n - big.width) // 2, (n - big.height) // 2))
         big = sq
+    big.resize((256, 256), Image.LANCZOS).save(os.path.join(root, "app.png"))
     big.resize((256, 256), Image.LANCZOS).save(os.path.join(root, "awayzip.png"))
     big.resize((256, 256), Image.LANCZOS).save(
         os.path.join(root, "awayzip.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     )
+    # macOS 的圖示規範：1024 的畫布裡圖案佔 824
+    mac = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    mac.alpha_composite(big.resize((824, 824), Image.LANCZOS), (100, 100))
     iconset = os.path.join(root, "AwayZip.iconset")
     os.makedirs(iconset, exist_ok=True)
     for n in (16, 32, 128, 256, 512):
-        big.resize((n, n), Image.LANCZOS).save(os.path.join(iconset, f"icon_{n}x{n}.png"))
-        big.resize((n * 2, n * 2), Image.LANCZOS).save(os.path.join(iconset, f"icon_{n}x{n}@2x.png"))
+        mac.resize((n, n), Image.LANCZOS).save(os.path.join(iconset, f"icon_{n}x{n}.png"))
+        mac.resize((n * 2, n * 2), Image.LANCZOS).save(os.path.join(iconset, f"icon_{n}x{n}@2x.png"))
     print("ok")
 
 

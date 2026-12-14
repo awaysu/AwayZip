@@ -36,7 +36,7 @@
   連按兩下右邊的資料夾可以進入，連按兩下檔案會解到暫存資料夾並用預設程式開啟。
 - **工作列**：
   - **壓縮成檔案**：輸入壓縮檔名稱，選擇格式（預設 zip）和壓縮等級（預設一般）。選 7z 時可再設定密碼和分割大小（預設不加密、不分割）。
-  - **解壓縮到**：輸入目的地路徑，或按「…」用系統對話框選資料夾。「先建立資料夾再解壓縮至裡面」（預設勾選）會建立和壓縮檔同名的資料夾。若在右邊選了項目，就只解壓縮選取的項目。
+  - **解壓縮到**：輸入目的地路徑，或按「…」用系統對話框選資料夾。「先建立資料夾再解壓縮至裡面」（預設勾選）會建立和壓縮檔同名的資料夾。覆寫方式預設為「覆寫已存在的檔案-先詢問」：遇到相同檔名時可選覆寫、略過或取新名稱（`aaa.zip` → `aaa_1.zip`），也可以讓後續檔案都照同一種方式處理；另外可選直接覆寫或直接略過。若在右邊選了項目，就只解壓縮選取的項目。
   - **測試**：檢查壓縮檔是否完整（CRC）。
   - **刪除**：左邊會把檔案移到資源回收筒；右邊會從壓縮檔刪除項目（支援 ZIP、7z、TAR 系列）。
   - **尋找**：可在目前資料夾（含子資料夾）或壓縮檔內容中搜尋，支援 `*`、`?` 萬用字元。
@@ -85,11 +85,11 @@ sudo apt install build-essential libxkbcommon-dev libwayland-dev libxcursor-dev 
 
 ### 打包安裝檔
 
-- **Windows**：用 NSIS 3：`makensis /DVERSION=1.0.4 /DSRC=<放 AwayZip.exe、AwayZipShell.dll、THIRD-PARTY-NOTICES.txt 的資料夾> installer\windows\AwayZip.nsi`
+- **Windows**：用 NSIS 3：`makensis /DVERSION=1.0.5 /DSRC=<放 AwayZip.exe、AwayZipShell.dll、THIRD-PARTY-NOTICES.txt 的資料夾> installer\windows\AwayZip.nsi`
 - **Linux**：`cargo install cargo-deb cargo-generate-rpm`，然後 `cargo build --release && cargo deb && cargo generate-rpm`（設定在 `Cargo.toml` 的 `[package.metadata.deb]`、`[package.metadata.generate-rpm]`）
 - **macOS**：`installer/macos/build_dmg.sh`（建置 Universal 版、包成 `AwayZip.app`，可選擇簽章與公證，再做成 DMG）
 
-圖示：工作列圖示在 `assets/toolbar/`，程式圖示是 `assets/app.png`；改了程式圖示後執行 `python tools/gen_icons.py` 重新產生 `.ico`、Linux 用的 png 和 macOS 的 iconset。
+圖示：工作列圖示在 `assets/toolbar/`，程式圖示的原始檔是 `assets/icon-src/app.png`（1024×1024）；改了以後執行 `python tools/gen_icons.py` 重新產生 `assets/app.png`、`.ico`、Linux 用的 png 和 macOS 的 iconset。
 
 ## 命令列
 

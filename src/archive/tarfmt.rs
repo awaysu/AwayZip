@@ -106,9 +106,9 @@ pub fn extract(path: &Path, kind: Kind, opts: &ExtractOptions, progress: &Progre
         let name = single_name(path);
         let Some(target) = opts.selection.target(opts.dest, &name) else { return Ok(()) };
         progress.set_current(target.display().to_string());
-        if !prepare_file(&target, opts.overwrite)? {
+        let Some(target) = prepare_file(&target, opts.overwrite, progress)? else {
             return Ok(());
-        }
+        };
         let mut out = BufWriter::new(File::create(&target)?);
         if let Err(e) = io::copy(&mut dec, &mut out).and_then(|_| out.flush()) {
             drop(out);
@@ -135,9 +135,9 @@ pub fn extract(path: &Path, kind: Kind, opts: &ExtractOptions, progress: &Progre
             continue;
         }
         progress.set_current(target.display().to_string());
-        if !prepare_file(&target, opts.overwrite)? {
+        let Some(target) = prepare_file(&target, opts.overwrite, progress)? else {
             continue;
-        }
+        };
         if et.is_symlink() || et.is_hard_link() {
             // Windows 建立符號連結需要權限；失敗就略過，不中斷整個解壓縮。
             let _ = e.unpack(&target);

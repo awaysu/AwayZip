@@ -570,10 +570,10 @@ pub fn extract(path: &Path, opts: &ExtractOptions, progress: &Progress) -> ArcRe
             continue;
         }
         progress.set_current(target.display().to_string());
-        if !prepare_file(&target, opts.overwrite)? {
+        let Some(target) = prepare_file(&target, opts.overwrite, progress)? else {
             progress.add(n.size);
             continue;
-        }
+        };
         let mut w = BufWriter::new(File::create(&target)?);
         let r = copy_node(&mut f, n, &mut w, progress).and_then(|_| w.flush().map_err(Into::into));
         drop(w);

@@ -93,7 +93,7 @@ pub fn extract(path: &Path, opts: &ExtractOptions, progress: &Progress) -> ArcRe
             }
             Some(t) => {
                 progress.set_current(t.display().to_string());
-                if prepare_file(&t, opts.overwrite)? {
+                if let Some(t) = prepare_file(&t, opts.overwrite, progress)? {
                     let next = h.extract_to(&t).map_err(|e| map_err(e, has_pw))?;
                     set_mtime(&t, mtime);
                     next

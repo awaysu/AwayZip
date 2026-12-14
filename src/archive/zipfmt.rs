@@ -121,11 +121,11 @@ pub fn extract(path: &Path, opts: &ExtractOptions, progress: &Progress) -> ArcRe
             continue;
         }
         progress.set_current(target.display().to_string());
-        if !prepare_file(&target, opts.overwrite)? {
+        let Some(target) = prepare_file(&target, opts.overwrite, progress)? else {
             let f = ar.by_index_raw(i).map_err(|e| map_err(e, false))?;
             progress.add(f.size());
             continue;
-        }
+        };
         let mut f = open_entry(&mut ar, i, opts.password)?;
         let out = File::create(&target)?;
         let mut w = ProgressWriter { inner: BufWriter::new(out), progress };

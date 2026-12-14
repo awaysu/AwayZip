@@ -9,7 +9,7 @@ use chrono::NaiveDateTime;
 use eframe::egui::{self, Color32, Margin, RichText, Sense, Stroke, vec2};
 use egui_extras::{Column, TableBuilder};
 
-use crate::archive::{self, ArcError, Entry, Kind, Level, OutFormat, Selection};
+use crate::archive::{self, ArcError, Entry, Kind, Level, OutFormat, Overwrite, Selection};
 use crate::cli::Launch;
 use crate::config::Config;
 use crate::dialogs::{CompressDlg, DlgResult, ExtractDlg, FindAction, FindDlg, FolderBrowser};
@@ -52,7 +52,7 @@ pub fn run(launch: Launch) -> eframe::Result<()> {
     let (title, size): (&str, [f32; 2]) = match &launch {
         Launch::Main(_) => ("AwayZip", [1100.0, 620.0]),
         Launch::Compress(_) => (tr("壓縮成檔案 - AwayZip", "Add to archive - AwayZip"), [640.0, 455.0]),
-        Launch::Extract(_) => (tr("解壓縮到 - AwayZip", "Extract to - AwayZip"), [560.0, 375.0]),
+        Launch::Extract(_) => (tr("解壓縮到 - AwayZip", "Extract to - AwayZip"), [560.0, 410.0]),
         _ => ("AwayZip", [520.0, 210.0]),
     };
     let options = eframe::NativeOptions {
@@ -60,10 +60,13 @@ pub fn run(launch: Launch) -> eframe::Result<()> {
             .with_title(title)
             .with_inner_size(size)
             .with_min_inner_size([460.0, 200.0])
-            .with_icon(
+            // macOS 用空的圖示 ＝ 沿用 .app 裡的 icns（有 Apple 規範的留白）
+            .with_icon(if cfg!(target_os = "macos") {
+                egui::IconData::default()
+            } else {
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/awayzip.png"))
-                    .unwrap_or_else(|_| egui::IconData { rgba: icons::app_icon_rgba(64), width: 64, height: 64 }),
-            )
+                    .unwrap_or_else(|_| egui::IconData { rgba: icons::app_icon_rgba(64), width: 64, height: 64 })
+            })
             .with_drag_and_drop(true)
             // 主視窗啟動時直接最大化；從右鍵選單開的小對話框不受影響
             .with_maximized(matches!(launch, Launch::Main(_))),
@@ -862,7 +865,7 @@ impl App {
                 (a, d)
             })
             .collect();
-        self.start(Op::Extract { jobs, selection: Selection::all(), overwrite: archive::Overwrite::Overwrite });
+        self.start(Op::Extract { jobs, selection: Selection::all(), overwrite: Overwrite::Overwrite });
     }
 
     fn finish_task(&mut self) {
@@ -2195,9 +2198,47 @@ impl App {
         }
 
         if let Some(task) = &self.task {
-            let elapsed = task.started.elapsed();
+            let waited = Duration::from_millis(task.progress.waited_ms.load(std::sync::atomic::Ordering::Relaxed));
+            let elapsed = task.started.elapsed().saturating_sub(waited);
             let quiet = matches!(task.op, Op::List { .. }) && elapsed < Duration::from_millis(400);
-            if !quiet {
+            if let Some(c) = task.progress.conflict() {
+                // 同名檔案：工作停在這裡，等使用者決定
+                let mut cancel = false;
+                present(standalone, ctx, root, &mut drawn, "overwrite", tr("檔案已存在", "File already exists"), 480.0, |ui| {
+                    theme::message_body(ui, Icon::Warning, |ui| {
+                        ui.label(tr("目的地已經有相同檔名的檔案：", "The destination already has a file with this name:"));
+                        ui.add(egui::Label::new(RichText::new(ops::file_name(&c.target)).strong().color(TEXT)).truncate());
+                        if let Some(dir) = c.target.parent() {
+                            ui.add(egui::Label::new(RichText::new(dir.display().to_string()).color(TEXT_WEAK)).truncate());
+                        }
+                    });
+                    ui.add_space(8.0);
+                    let rename = trf!("解壓取新名稱 {}", "Extract with a new name: {}", ops::file_name(&c.renamed));
+                    let choices = [
+                        (tr("覆寫該檔案", "Overwrite this file"), Overwrite::Overwrite, false),
+                        (tr("略過該檔案", "Skip this file"), Overwrite::Skip, false),
+                        (rename.as_str(), Overwrite::Rename, false),
+                        (tr("後續檔案都直接覆寫", "Overwrite all remaining files"), Overwrite::Overwrite, true),
+                        (tr("後續檔案都直接略過", "Skip all remaining files"), Overwrite::Skip, true),
+                        (tr("後續檔案都直接新名稱", "Use new names for all remaining files"), Overwrite::Rename, true),
+                    ];
+                    for (i, (label, how, rest)) in choices.into_iter().enumerate() {
+                        if i == 3 {
+                            ui.add_space(6.0);
+                        }
+                        if ui.add(egui::Button::new(label).truncate().min_size(vec2(ui.available_width(), 26.0))).clicked() {
+                            task.progress.answer(how, rest);
+                        }
+                    }
+                    ui.add_space(8.0);
+                    if theme::dialog_buttons(ui, &[tr("取消", "Cancel")]).is_some() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        cancel = true;
+                    }
+                });
+                if cancel {
+                    task.progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            } else if !quiet {
                 let mut cancel = false;
                 let p = &task.progress;
                 let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
