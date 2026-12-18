@@ -98,9 +98,19 @@ fn present(
     if standalone {
         if !*drawn {
             *drawn = true;
-            egui::CentralPanel::default()
+            let r = egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(CHROME).inner_margin(Margin::symmetric(16, 12)))
-                .show(root, add);
+                .show(root, |ui| {
+                    add(ui);
+                    ui.min_rect().bottom()
+                });
+            // 內容比視窗高（字型、DPI 不同）時把視窗加高，避免底部按鈕被切掉
+            let need = r.inner + 12.0;
+            let have = ctx.content_rect().height();
+            if need > have + 0.5 {
+                let w = ctx.content_rect().width();
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(w, need.ceil())));
+            }
         }
     } else {
         egui::Modal::new(egui::Id::unique(id))
