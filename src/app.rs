@@ -16,7 +16,7 @@ use crate::dialogs::{CompressDlg, DlgResult, ExtractDlg, FindAction, FindDlg, Fo
 use crate::i18n::Lang;
 use crate::icons::{self, Icon};
 use crate::ops::{self, Op, OpOutput, Task};
-use crate::theme::{self, BORDER, CHROME, HEADER_TEXT, TEXT, TEXT_WEAK, WHITE};
+use crate::theme::{self, BAR, BORDER, CHROME, HEADER_TEXT, TEXT, TEXT_WEAK, Tool, WHITE};
 use crate::{fonts, platform, shell_integration};
 
 /// 著作權聲明（AwayZip 本身採 MIT 授權，見 LICENSE）。
@@ -107,9 +107,9 @@ fn present(
             .frame(
                 egui::Frame::new()
                     .fill(CHROME)
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(130, 130, 130)))
-                    .corner_radius(4)
-                    .shadow(egui::Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(70) }),
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(8)
+                    .shadow(theme::SOFT_SHADOW),
             )
             .show(ctx, |ui| {
                 ui.set_width(width);
@@ -117,7 +117,7 @@ fn present(
                 egui::Frame::new()
                     .fill(WHITE)
                     .inner_margin(Margin::symmetric(14, 9))
-                    .corner_radius(egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 })
+                    .corner_radius(egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(RichText::new(title).size(14.5).color(TEXT));
@@ -1255,46 +1255,56 @@ impl App {
         let has_target = self.targets(false).is_some();
         let can_delete = self.can_delete();
         let mut act = None;
+        // 執行中的工作對應的按鈕變紅底白字
+        let running = |want: fn(&Op) -> bool| self.task.as_ref().is_some_and(|t| want(&t.op));
+        let state = |enabled: bool, run: bool| if run { Tool::Running } else { Tool::enabled(enabled) };
+        let st_compress = state(has_left_sel, running(|o| matches!(o, Op::Compress { .. })));
+        let st_extract = state(has_target, running(|o| matches!(o, Op::Extract { .. })));
+        let st_test = state(has_target, running(|o| matches!(o, Op::Test { .. })));
+        let st_delete = state(can_delete, running(|o| matches!(o, Op::DeleteEntries { .. } | Op::DeleteFiles { .. })));
+        let all = self.cfg.show_all_files;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if theme::tool_button(ui, Icon::Compress, tr("壓縮成檔案", "Add to archive"), has_left_sel)
-                .on_hover_text(tr("把左邊選取的檔案或資料夾壓縮成壓縮檔", "Compress the selected files or folders"))
+            if theme::tool_button(ui, Icon::Compress, tr("壓縮", "Compress"), st_compress)
+                .on_hover_text(tr("壓縮成檔案：把左邊選取的檔案或資料夾壓縮成壓縮檔", "Add to archive: compress the selected files or folders"))
                 .clicked()
             {
                 act = Some(Action::Compress);
             }
-            if theme::tool_button(ui, Icon::Extract, tr("解壓縮到", "Extract to"), has_target).on_hover_text(tr("選擇位置並解壓縮", "Choose a destination and extract")).clicked() {
+            if theme::tool_button(ui, Icon::Extract, tr("解壓縮", "Extract"), st_extract)
+                .on_hover_text(tr("解壓縮到：選擇位置並解壓縮", "Extract to: choose a destination and extract"))
+                .clicked()
+            {
                 act = Some(Action::ExtractTo);
             }
-            if theme::tool_button(ui, Icon::Test, tr("測試", "Test"), has_target).on_hover_text(tr("檢查壓縮檔是否完整", "Check archive integrity")).clicked() {
+            if theme::tool_button(ui, Icon::Test, tr("測試", "Test"), st_test).on_hover_text(tr("測試：檢查壓縮檔是否完整", "Test: check archive integrity")).clicked() {
                 act = Some(Action::Test);
             }
-            separator_v(ui);
-            if theme::tool_button(ui, Icon::Delete, tr("刪除", "Delete"), can_delete).on_hover_text(tr("刪除選取的項目（Del）", "Delete selected items (Del)")).clicked() {
+            theme::tool_separator(ui);
+            if theme::tool_button(ui, Icon::Delete, tr("刪除", "Delete"), st_delete).on_hover_text(tr("刪除選取的項目（Del）", "Delete selected items (Del)")).clicked() {
                 act = Some(Action::Delete);
             }
-            if theme::tool_button(ui, Icon::Find, tr("尋找", "Find"), true).on_hover_text(tr("尋找檔案（Ctrl+F）", "Find files (Ctrl+F)")).clicked() {
+            if theme::tool_button(ui, Icon::Find, tr("尋找", "Find"), Tool::Normal).on_hover_text(tr("尋找檔案（Ctrl+F）", "Find files (Ctrl+F)")).clicked() {
                 act = Some(Action::Find);
             }
-            let all = self.cfg.show_all_files;
-            if theme::tool_toggle(ui, Icon::ShowAll, tr("顯示全部檔案", "Show all files"), all)
+            if theme::tool_button(ui, Icon::ShowAll, tr("全部檔案", "All files"), if all { Tool::On } else { Tool::Normal })
                 .on_hover_text(if all {
-                    tr("目前顯示全部檔案；按一下改成只顯示壓縮檔", "Showing all files; click to show archives only")
+                    tr("顯示全部檔案（開啟中）：按一下改成只顯示資料夾和壓縮檔", "Show all files (on): click to show folders and archives only")
                 } else {
-                    tr("目前只顯示資料夾和壓縮檔；按一下顯示全部檔案", "Showing folders and archives only; click to show all files")
+                    tr("顯示全部檔案（關閉中）：目前只顯示資料夾和壓縮檔，按一下顯示全部檔案", "Show all files (off): only folders and archives are shown; click to show all files")
                 })
                 .clicked()
             {
                 act = Some(Action::ToggleShowAll);
             }
-            separator_v(ui);
-            if theme::tool_button(ui, Icon::Settings, tr("設定", "Settings"), true)
-                .on_hover_text(tr("語言、壓縮檔顯示方式、右鍵選單", "Language, archive display, context menu"))
+            theme::tool_separator(ui);
+            if theme::tool_button(ui, Icon::Settings, tr("設定", "Settings"), Tool::Normal)
+                .on_hover_text(tr("設定：語言、壓縮檔顯示方式、右鍵選單", "Settings: language, archive display, context menu"))
                 .clicked()
             {
                 act = Some(Action::Settings);
             }
-            if theme::tool_button(ui, Icon::Info, tr("關於", "About"), true).clicked() {
+            if theme::tool_button(ui, Icon::Info, tr("關於", "About"), Tool::Normal).on_hover_text(tr("關於 AwayZip", "About AwayZip")).clicked() {
                 act = Some(Action::About);
             }
         });
@@ -1332,13 +1342,16 @@ impl App {
                     }
                 }
             });
+            // 寬度要剛好扣掉右邊「…」按鈕，否則內容比左框寬，左框每畫一次就被撐寬一點
+            const BROWSE_W: f32 = 34.0;
+            let gap = ui.spacing().item_spacing.x;
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.path_text)
-                    .desired_width((ui.available_width() - 34.0).max(80.0))
+                    .desired_width((ui.available_width() - BROWSE_W - gap).max(80.0))
                     .margin(Margin::symmetric(6, 4)),
             );
             if ui
-                .add(egui::Button::new("…").min_size(vec2(30.0, 24.0)))
+                .add_sized(vec2(BROWSE_W, 26.0), egui::Button::new("…"))
                 .on_hover_text(tr("瀏覽資料夾", "Browse for folder"))
                 .clicked()
             {
@@ -1465,14 +1478,15 @@ impl App {
                 }
                 None => tr("（未開啟壓縮檔）", "(No archive open)").into(),
             };
-            let w = ui.available_width() - 30.0;
+            let w = ui.available_width() - theme::ICON_BUTTON.x - ui.spacing().item_spacing.x;
             let (rect, _) = ui.allocate_exact_size(vec2(w.max(60.0), 26.0), Sense::hover());
             let p = ui.painter();
-            p.rect(rect, 2.0, WHITE, Stroke::new(1.0, theme::BORDER_DARK), egui::StrokeKind::Inside);
+            p.rect(rect, 6.0, WHITE, Stroke::new(1.0, theme::BORDER_DARK), egui::StrokeKind::Inside);
             let ir = egui::Rect::from_center_size(egui::pos2(rect.left() + 14.0, rect.center().y), vec2(16.0, 16.0));
             icons::paint(p, ir, Icon::App);
             let color = if self.archive.is_some() { TEXT } else { TEXT_WEAK };
-            let galley = p.layout(text, egui::FontId::proportional(13.5), color, rect.width() - 34.0);
+            let galley = p.layout_no_wrap(text, egui::FontId::proportional(14.0), color);
+            let p = p.with_clip_rect(rect.shrink2(vec2(6.0, 0.0)).intersect(p.clip_rect()));
             p.galley(egui::pos2(rect.left() + 28.0, rect.center().y - galley.size().y / 2.0), galley, color);
             if theme::icon_button(ui, Icon::Close, self.archive.is_some()).on_hover_text(tr("關閉壓縮檔", "Close archive")).clicked() {
                 act = Some(Action::CloseArchive);
@@ -1948,7 +1962,7 @@ impl App {
                         let _ = open::that_detached(p);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(tr("確定", "OK")).min_size(vec2(88.0, 26.0)).stroke(Stroke::new(1.5, theme::ACCENT))).clicked() {
+                        if ui.add(theme::primary_button(tr("確定", "OK"))).clicked() {
                             close = true;
                         }
                     });
@@ -2333,13 +2347,6 @@ fn fmt_dur(secs: u64) -> String {
     format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
-fn separator_v(ui: &mut egui::Ui) {
-    ui.add_space(4.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(1.0, 50.0), Sense::hover());
-    ui.painter().vline(rect.center().x, rect.y_range(), Stroke::new(1.0, BORDER));
-    ui.add_space(4.0);
-}
-
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -2348,18 +2355,18 @@ impl eframe::App for App {
             self.handle_drop(&ctx);
             self.keyboard(&ctx);
             egui::Panel::top("menubar")
-                .frame(egui::Frame::new().fill(WHITE).inner_margin(Margin::symmetric(4, 2)))
+                .frame(egui::Frame::new().fill(CHROME).inner_margin(Margin::symmetric(4, 2)))
                 .show(ui, |ui| self.menu_bar(ui));
             egui::Panel::top("toolbar")
                 .frame(
                     egui::Frame::new()
-                        .fill(CHROME)
-                        .inner_margin(Margin::symmetric(6, 4))
+                        .fill(BAR)
+                        .inner_margin(Margin::symmetric(8, 5))
                         .stroke(Stroke::new(1.0, BORDER)),
                 )
                 .show(ui, |ui| self.toolbar(ui));
             egui::Panel::bottom("status")
-                .frame(egui::Frame::new().fill(CHROME).inner_margin(Margin::symmetric(10, 4)).stroke(Stroke::new(1.0, BORDER)))
+                .frame(egui::Frame::new().fill(BAR).inner_margin(Margin::symmetric(10, 4)).stroke(Stroke::new(1.0, BORDER)))
                 .show(ui, |ui| self.status_bar(ui));
             let width = ui.available_width();
             egui::Panel::left("left")

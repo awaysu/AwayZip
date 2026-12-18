@@ -579,7 +579,7 @@ impl ExtractDlg {
         });
         if let Some(e) = &self.error {
             ui.add_space(4.0);
-            ui.label(RichText::new(e).color(egui::Color32::from_rgb(200, 40, 40)));
+            ui.label(RichText::new(e).color(crate::theme::DANGER));
         }
         ui.add_space(8.0);
         match theme::dialog_buttons(ui, &[tr("確定", "OK"), tr("取消", "Cancel")]) {
